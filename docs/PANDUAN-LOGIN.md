@@ -23,9 +23,13 @@ Bila sakelar verifikasi dimatikan, pendaftar langsung dapat masuk (perilaku lama
 
 ## Mode 2 — Kode kupon dari admin
 
-1. Admin membuka **Administrasi → Kupon Login → Buat kupon**:
+1. Admin membuka **Administrasi → Kupon Login → Buat kupon**, lalu memilih jenis kode:
+   - **Kode acak** — dibuat sistem (format `XXXXX-XXXXX`, sulit ditebak); isi **Jumlah** (1–500),
+   - **Kode sendiri (custom)** — ketik kode satu per baris, mis. `TRYOUTCPNS`, `ANDI2026`, `123456`.
+     Boleh huruf saja, angka saja, atau campuran (4–40 karakter, boleh `-` dan `_`); huruf besar/kecil dianggap
+     sama. Kode custom lebih mudah ditebak, jadi gunakan kode yang tidak umum dan isi masa berlaku.
+   Lalu isi:
    - **Nama batch** (mis. *Tryout Gelombang 1*),
-   - **Jumlah** (1–500 per pembuatan),
    - **Berlaku sampai** (opsional) — setelah itu kupon & akun pemakainya tidak bisa masuk,
    - **Kelompok peserta** (opsional) — pemakai otomatis masuk kelompok ini dan mendapat ujian kelompok tersebut.
      Tanpa kelompok, peserta kupon hanya melihat ujian *terbuka untuk semua peserta*.
@@ -41,5 +45,5 @@ Pengelolaan:
 - **Hapus** hanya untuk kupon yang belum dipakai; kupon terpakai disimpan agar akun & hasil peserta tetap terlacak.
 - Di menu Pengguna, akun kupon ditandai lencana kode kuponnya.
 
-Keamanan: kode 10 karakter acak (tanpa 0/O/1/I/L), percobaan login kupon dibatasi 10 kali per 15 menit per
+Keamanan: kode acak 10 karakter (tanpa 0/O/1/I/L), percobaan login kupon dibatasi 10 kali per 15 menit per
 jaringan, dan setiap login tercatat di Log Aktivitas.

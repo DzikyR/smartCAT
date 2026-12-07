@@ -6,13 +6,16 @@ import { db } from "@/lib/db"
 import { audit } from "@/lib/audit"
 import { requireRole } from "@/lib/auth/dal"
 import { ADMINS } from "@/lib/auth/roles"
-import { fail, formObject, ok, zodFail, type ActionResult } from "@/lib/action-result"
+import { fail, formObject, ok, prismaCode, zodFail, type ActionResult } from "@/lib/action-result"
 import { optionalLocalDateTime } from "@/lib/validation"
-import { generateCouponCode, MAX_COUPONS_PER_BATCH } from "@/lib/auth/coupon"
+import { customCodeError, generateCouponCode, MAX_COUPONS_PER_BATCH, normalizeCustomCode } from "@/lib/auth/coupon"
 
 const schema = z.object({
   batch: z.string().trim().min(2, "Minimal 2 karakter").max(60, "Maksimal 60 karakter"),
-  count: z.coerce.number("Jumlah harus angka").int("Bilangan bulat").min(1, `1–${MAX_COUPONS_PER_BATCH}`).max(MAX_COUPONS_PER_BATCH, `1–${MAX_COUPONS_PER_BATCH}`),
+  /** acak = dibuat sistem; custom = kode ditentukan admin (satu per baris) */
+  mode: z.enum(["acak", "custom"]).default("acak"),
+  count: z.coerce.number("Jumlah harus angka").int("Bilangan bulat").min(1, `1–${MAX_COUPONS_PER_BATCH}`).max(MAX_COUPONS_PER_BATCH, `1–${MAX_COUPONS_PER_BATCH}`).optional(),
+  codes: z.string().max(30_000, "Terlalu panjang").optional(),
   groupId: z
     .string()
     .optional()
@@ -25,10 +28,36 @@ export async function generateCoupons(_prev: ActionResult, formData: FormData): 
   const actor = await requireRole(...ADMINS)
   const parsed = schema.safeParse(formObject(formData))
   if (!parsed.success) return zodFail(parsed.error)
-  const { batch, count, groupId, expiresAt } = parsed.data
+  const { batch, mode, count, codes: rawCodes, groupId, expiresAt } = parsed.data
   if (expiresAt && expiresAt <= new Date()) return fail("Periksa isian.", { expiresAt: "Harus di masa depan" })
   if (groupId && !(await db.group.findUnique({ where: { id: groupId }, select: { id: true } }))) return fail("Periksa isian.", { groupId: "Kelompok tidak ditemukan" })
 
+  if (mode === "custom") {
+    // Kode ditentukan admin: satu per baris (koma/titik koma juga diterima), huruf saja/angka saja boleh.
+    const list = (rawCodes ?? "")
+      .split(/[\n,;]+/)
+      .map(normalizeCustomCode)
+      .filter(Boolean)
+    if (list.length === 0) return fail("Periksa isian.", { codes: "Isi minimal satu kode" })
+    if (list.length > MAX_COUPONS_PER_BATCH) return fail("Periksa isian.", { codes: `Maksimal ${MAX_COUPONS_PER_BATCH} kode sekaligus` })
+    const invalid = list.map((c) => [c, customCodeError(c)] as const).filter(([, e]) => e)
+    if (invalid.length) return fail("Periksa isian.", { codes: invalid.slice(0, 3).map(([c, e]) => `"${c}": ${e}`).join("; ") })
+    const dupes = list.filter((c, i) => list.indexOf(c) !== i)
+    if (dupes.length) return fail("Periksa isian.", { codes: `Kode ganda: ${[...new Set(dupes)].slice(0, 5).join(", ")}` })
+    const taken = await db.loginCoupon.findMany({ where: { code: { in: list } }, select: { code: true } })
+    if (taken.length) return fail("Periksa isian.", { codes: `Sudah dipakai kupon lain: ${taken.slice(0, 5).map((t) => t.code).join(", ")}` })
+    try {
+      await db.loginCoupon.createMany({ data: list.map((code) => ({ code, batch, groupId, expiresAt, createdById: actor.id })) })
+    } catch (e) {
+      if (prismaCode(e) === "P2002") return fail("Salah satu kode baru saja dipakai kupon lain. Periksa lalu coba lagi.", { codes: "Kode sudah ada" })
+      throw e
+    }
+    await audit("COUPONS_GENERATED", { userId: actor.id, entity: "LoginCoupon", metadata: { batch, count: list.length, custom: true, groupId, expiresAt: expiresAt?.toISOString() ?? null } })
+    refresh()
+    return ok(`${list.length} kupon custom dibuat untuk batch "${batch}".`, { batch, count: list.length })
+  }
+
+  if (!count) return fail("Periksa isian.", { count: `Isi 1–${MAX_COUPONS_PER_BATCH}` })
   let created = 0
   for (let round = 0; round < 5 && created < count; round++) {
     const codes = new Set<string>()

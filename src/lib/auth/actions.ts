@@ -35,7 +35,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
 /** Mode 2: masuk dengan kode kupon. Pemakaian pertama wajib menyertakan nama lengkap. */
 export async function couponLoginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
-  const code = String(formData.get("code") ?? "").slice(0, 40)
+  const code = String(formData.get("code") ?? "").slice(0, 60)
   const name = String(formData.get("name") ?? "").slice(0, 120)
   try {
     await signIn("coupon", { code, name, redirect: false })

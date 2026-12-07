@@ -6,18 +6,16 @@ import { requireRole } from "@/lib/auth/dal"
 import { ADMINS } from "@/lib/auth/roles"
 import { formatDateTime } from "@/lib/format"
 import { getAuthSettings } from "@/lib/site/config"
-import { couponState, COUPON_STATE_LABEL, MAX_COUPONS_PER_BATCH, type CouponState } from "@/lib/auth/coupon"
+import { couponState, COUPON_STATE_LABEL, isGeneratedCode, type CouponState } from "@/lib/auth/coupon"
 import { cn } from "@/lib/utils"
 import { EmptyState, PageHeader, Pagination, parsePage, SearchForm, str, UrlTabs } from "@/components/shell/page-parts"
 import { FormDialog } from "@/components/forms/form-dialog"
-import { FormField } from "@/components/forms/action-form"
 import { NativeSelect } from "@/components/forms/native-select"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { generateCoupons } from "./actions"
-import { CouponBulkBar } from "./client"
+import { CouponBulkBar, CouponCreateFields } from "./client"
 
 export const metadata: Metadata = { title: "Kupon Login" }
 
@@ -92,7 +90,7 @@ export default async function CouponsPage({ searchParams }: PageProps<"/admin/ku
             </a>
             <FormDialog
               title="Buat Kupon"
-              description="Kode acak 10 karakter (format XXXXX-XXXXX), tanpa huruf/angka yang mudah tertukar."
+              description="Pilih kode acak buatan sistem atau tentukan kode sendiri. Satu kode = satu peserta."
               action={generateCoupons}
               submitLabel="Buat kupon"
               trigger={
@@ -101,27 +99,7 @@ export default async function CouponsPage({ searchParams }: PageProps<"/admin/ku
                 </Button>
               }
             >
-              <FormField name="batch" label="Nama batch" hint="Untuk pengelompokan & ekspor, mis. “Tryout Gelombang 1”.">
-                <Input id="batch" name="batch" maxLength={60} required defaultValue={batch} />
-              </FormField>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField name="count" label="Jumlah kupon" hint={`1–${MAX_COUPONS_PER_BATCH} per pembuatan.`}>
-                  <Input id="count" name="count" type="number" min={1} max={MAX_COUPONS_PER_BATCH} defaultValue={10} required />
-                </FormField>
-                <FormField name="expiresAt" label="Berlaku sampai (WIB)" hint="Kosong = tanpa batas. Setelahnya kupon & akunnya tidak bisa masuk.">
-                  <Input id="expiresAt" name="expiresAt" type="datetime-local" />
-                </FormField>
-              </div>
-              <FormField name="groupId" label="Kelompok peserta (opsional)" hint="Pemakai kupon otomatis masuk kelompok ini dan mendapat ujian yang ditujukan ke kelompok tersebut.">
-                <NativeSelect id="groupId" name="groupId" defaultValue="">
-                  <option value="">— Tanpa kelompok (hanya ujian terbuka untuk semua) —</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
+              <CouponCreateFields groups={groups} defaultBatch={batch} />
             </FormDialog>
           </>
         }
@@ -182,6 +160,11 @@ export default async function CouponsPage({ searchParams }: PageProps<"/admin/ku
                           <span className="flex items-center gap-1.5 font-mono font-semibold tracking-wider">
                             <Ticket className="size-3.5 text-muted-foreground" aria-hidden />
                             {c.code}
+                            {!isGeneratedCode(c.code) && (
+                              <Badge variant="outline" className="font-sans text-[10px] tracking-normal">
+                                custom
+                              </Badge>
+                            )}
                           </span>
                         </td>
                         <td className="px-3 py-3 text-xs">{c.batch}</td>

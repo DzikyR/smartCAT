@@ -66,11 +66,11 @@ function CouponForm() {
           id="code"
           name="code"
           defaultValue={state.code}
-          placeholder="XXXXX-XXXXX"
+          placeholder="mis. XXXXX-XXXXX"
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          maxLength={20}
+          maxLength={50}
           required
           className="h-11 rounded-xl font-mono tracking-widest uppercase"
         />

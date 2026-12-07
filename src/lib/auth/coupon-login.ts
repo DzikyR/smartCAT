@@ -2,7 +2,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { generateTempPassword, hashPassword } from "@/lib/password"
 import { prismaCode } from "@/lib/action-result"
-import { couponEmail, couponUsername, normalizeCouponCode } from "./coupon"
+import { couponEmail, couponLookupCandidates, couponUsername } from "./coupon"
 
 export type CouponLoginError = "coupon_invalid" | "coupon_expired" | "coupon_name" | "coupon_inactive_account"
 export type CouponLoginResult = { ok: true; user: { id: string; name: string; email: string; role: "PESERTA" } } | { ok: false; error: CouponLoginError }
@@ -17,12 +17,13 @@ const NAME = /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .,'-]{1,99}$/u
  *  - Kupon sudah dipakai: masuk ke akun pemiliknya (kode = kredensial; nama diabaikan).
  * Pesan error sengaja umum untuk kode yang tidak ada/nonaktif agar kupon tidak bisa ditebak.
  */
-export async function redeemCoupon(rawCode: unknown, rawName: unknown): Promise<CouponLoginResult> {
-  const code = normalizeCouponCode(rawCode)
-  if (!code) return { ok: false, error: "coupon_invalid" }
-  const coupon = await db.loginCoupon.findUnique({
-    where: { code },
-    select: { id: true, isActive: true, expiresAt: true, groupId: true, user: { select: { id: true, name: true, email: true, role: true, isActive: true } } },
+export async function redeemCoupon(rawCode: unknown, rawName: unknown, retried = false): Promise<CouponLoginResult> {
+  // Kode acak ("XXXXX-XXXXX", boleh diketik tanpa tanda hubung) atau kode custom buatan admin.
+  const candidates = couponLookupCandidates(rawCode)
+  if (candidates.length === 0) return { ok: false, error: "coupon_invalid" }
+  const coupon = await db.loginCoupon.findFirst({
+    where: { code: { in: candidates } },
+    select: { id: true, code: true, isActive: true, expiresAt: true, groupId: true, user: { select: { id: true, name: true, email: true, role: true, isActive: true } } },
   })
   if (!coupon || !coupon.isActive) return { ok: false, error: "coupon_invalid" }
   if (coupon.expiresAt && coupon.expiresAt <= new Date()) return { ok: false, error: "coupon_expired" }
@@ -45,8 +46,8 @@ export async function redeemCoupon(rawCode: unknown, rawName: unknown): Promise<
       const created = await tx.user.create({
         data: {
           name,
-          email: couponEmail(code),
-          username: couponUsername(code),
+          email: couponEmail(coupon.code),
+          username: couponUsername(coupon.code),
           role: "PESERTA",
           passwordHash,
           approvedAt: new Date(),
@@ -63,7 +64,7 @@ export async function redeemCoupon(rawCode: unknown, rawName: unknown): Promise<
     return { ok: true, user: { ...user, role: "PESERTA" } }
   } catch (e) {
     // Kupon baru saja diklaim permintaan lain → coba lagi sebagai login biasa.
-    if ((e instanceof Error && e.message === "COUPON_RACE") || prismaCode(e) === "P2002") return redeemCoupon(code, rawName)
+    if (!retried && ((e instanceof Error && e.message === "COUPON_RACE") || prismaCode(e) === "P2002")) return redeemCoupon(coupon.code, rawName, true)
     throw e
   }
 }
