@@ -16,7 +16,7 @@ atau me-restart server.
 2. Setujui ketentuan penggunaan bila diminta.
 3. Klik **Get API key** (menu kiri) → **Create API key** → pilih project Google Cloud yang ada atau
    biarkan dibuatkan otomatis.
-4. **Salin** kunci yang muncul (diawali `AIza…`). Simpan di tempat aman; jangan dibagikan.
+4. **Salin** kunci yang muncul (diawali `AQ.…` untuk format baru, atau `AIza…` untuk format lama). Simpan di tempat aman; jangan dibagikan (termasuk di chat/grup).
 5. Di SmartCAT, masuk sebagai **Super Admin** → **Administrasi → Pengaturan AI**.
 6. Pada kartu **Gemini (Google AI Studio)**:
    - tempel kunci di kolom **Tempel API key**,
@@ -99,6 +99,15 @@ Batas: 10 permintaan AI per jam per pengguna. Super Admin dapat mematikan fitur 
 | *Keluaran AI terpotong* | Kurangi jumlah soal per permintaan (mis. 5–10). |
 | *Keluaran AI tidak sesuai format/skema* | Model terlalu kecil. Coba lagi atau pilih model yang lebih kuat. |
 | *API key tersimpan tidak dapat dibuka* | `AUTH_SECRET` server diganti. Tempel ulang API key. |
+
+## Validasi API key
+
+- Aplikasi **tidak** mengikat pola awalan kunci tertentu (`sk-ant-…`, `AIza…`, `AQ.…`, dll.), karena penyedia dapat
+  mengubah formatnya. Yang ditolak hanya kesalahan salin yang pasti: kosong/terlalu pendek, ada spasi/baris baru,
+  atau karakter tak terlihat.
+- Saat **Simpan**, kunci baru langsung diuji ke penyedianya. Bila penyedia **menolak** (kunci salah/dicabut, model
+  salah), kunci tidak disimpan dan pesan muncul di kolomnya. Bila penyedia **tidak dapat dihubungi** (jaringan/kuota),
+  kunci tetap disimpan dengan catatan — uji ulang nanti dengan **Uji koneksi**.
 
 ## Keamanan
 

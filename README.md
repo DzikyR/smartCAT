@@ -203,4 +203,4 @@ Templat Excel & Word tersedia di **Bank Soal → Impor**.
 | `node tests/e2e-skd.test.cjs` | Alur tryout SKD lewat HTTP: mulai, kunci tidak bocor, kumpul, skor subtes & NAB, halaman pembahasan, isolasi antarpeserta |
 | `node tests/e2e.test.cjs` | Alur SmartTest lengkap (RBAC, ujian, impor, kelas, sesi, reset password) |
 
-Uji HTTP membutuhkan server berjalan: `npm run build && MAIL_TRANSPORT=file npm start -- -p 3123`, database berisi `db:seed` dan `seed:cpns2026`. Data uji dibuat dan dihapus sendiri.
+Uji HTTP membutuhkan server berjalan: `npm run build && MAIL_TRANSPORT=file npm start -- -p 3123`, database berisi `db:seed` dan `seed:cpns2026`. Data uji dibuat dan dihapus sendiri. Secara bawaan API key AI diverifikasi ke penyedia saat disimpan (kunci palsu ditolak); jalankan server dengan `AI_SKIP_KEY_CHECK=1` untuk juga menguji penyimpanan & enkripsi kunci tanpa kunci asli.

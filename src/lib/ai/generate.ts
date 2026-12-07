@@ -173,44 +173,50 @@ export async function generateQuestions(input: ExtractInput | GenerateInput): Pr
 }
 
 /**
- * Uji koneksi tanpa membuat soal (gratis/murah): Claude → ambil info model; Gemini → ambil info model.
- * Memverifikasi API key & nama model. Mengembalikan pesan untuk ditampilkan.
+ * Hasil uji koneksi. `rejected` = penyedia menolak secara pasti (kunci tidak valid/dicabut, tanpa izin,
+ * atau nama model salah) — kunci TIDAK boleh disimpan. Gangguan jaringan/kuota/server (rejected=false)
+ * bukan bukti kunci salah. Validasi format kunci sengaja longgar: penyedia sendiri penentu keabsahan,
+ * sehingga perubahan format kunci di masa depan tidak memutus aplikasi.
  */
-export async function testAiConnection(provider: AiProvider, key: string, model: string, baseUrl?: string | null): Promise<{ ok: boolean; message: string }> {
+export type ConnectionResult = { ok: boolean; rejected: boolean; message: string }
+
+/** Uji koneksi tanpa membuat soal (hampir tanpa biaya): ambil info model dari penyedia. */
+export async function testAiConnection(provider: AiProvider, key: string, model: string, baseUrl?: string | null): Promise<ConnectionResult> {
+  const pass = (message: string): ConnectionResult => ({ ok: true, rejected: false, message })
+  const reject = (message: string): ConnectionResult => ({ ok: false, rejected: true, message })
+  const unreachable = (message: string): ConnectionResult => ({ ok: false, rejected: false, message })
   try {
     if (provider === "openai") {
-      if (!baseUrl) return { ok: false, message: "Isi Base URL penyedia terlebih dahulu." }
+      if (!baseUrl) return unreachable("Isi Base URL penyedia terlebih dahulu.")
       const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/models`, {
         headers: key ? { Authorization: `Bearer ${key}` } : {},
         signal: AbortSignal.timeout(20_000),
       })
-      if (res.status === 401 || res.status === 403) return { ok: false, message: "API key ditolak oleh penyedia." }
-      if (!res.ok) return { ok: false, message: `Penyedia membalas status ${res.status} (periksa Base URL).` }
+      if (res.status === 401 || res.status === 403) return reject("API key ditolak oleh penyedia.")
+      if (!res.ok) return unreachable(`Penyedia membalas status ${res.status} (periksa Base URL).`)
       const list = ((await res.json().catch(() => null)) as { data?: { id?: string }[] } | null)?.data ?? []
       const found = !model || list.length === 0 || list.some((m) => m.id === model)
-      return found
-        ? { ok: true, message: `Terhubung ke ${new URL(baseUrl).host}${model ? ` — model ${model} tersedia` : ""}.` }
-        : { ok: false, message: `Terhubung, tetapi model "${model}" tidak ada di daftar penyedia.` }
+      return found ? pass(`Terhubung ke ${new URL(baseUrl).host}${model ? ` — model ${model} tersedia` : ""}.`) : reject(`Terhubung, tetapi model "${model}" tidak ada di daftar penyedia.`)
     }
     if (provider === "anthropic") {
       const client = new Anthropic({ apiKey: key, timeout: 20_000, maxRetries: 0 })
       const info = await client.models.retrieve(model)
-      return { ok: true, message: `Terhubung ke Claude — model ${info.display_name ?? info.id} tersedia.` }
+      return pass(`Terhubung ke Claude — model ${info.display_name ?? info.id} tersedia.`)
     }
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`, {
       headers: { "x-goog-api-key": key },
       signal: AbortSignal.timeout(20_000),
     })
-    if (res.ok) return { ok: true, message: `Terhubung ke Gemini — model ${model} tersedia.` }
-    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, message: "API key Gemini ditolak." }
-    if (res.status === 404) return { ok: false, message: `Model Gemini "${model}" tidak ditemukan.` }
-    return { ok: false, message: `Gemini membalas status ${res.status}.` }
+    if (res.ok) return pass(`Terhubung ke Gemini — model ${model} tersedia.`)
+    if (res.status === 400 || res.status === 401 || res.status === 403) return reject("API key Gemini ditolak oleh Google (tidak valid, dicabut, atau API belum diaktifkan).")
+    if (res.status === 404) return reject(`Model Gemini "${model}" tidak ditemukan.`)
+    return unreachable(`Gemini membalas status ${res.status}.`)
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return { ok: false, message: "API key Claude ditolak (tidak valid atau dicabut)." }
-    if (e instanceof Anthropic.NotFoundError) return { ok: false, message: `Model Claude "${model}" tidak ditemukan untuk API key ini.` }
-    if (e instanceof Anthropic.PermissionDeniedError) return { ok: false, message: "API key Claude tidak memiliki izin untuk model ini." }
-    if (e instanceof Anthropic.RateLimitError) return { ok: false, message: "Batas pemakaian tercapai; API key valid tetapi coba lagi nanti." }
-    if (e instanceof Anthropic.APIError) return { ok: false, message: `Claude membalas status ${e.status ?? "jaringan"}.` }
-    return { ok: false, message: "Tidak dapat terhubung (periksa koneksi internet server)." }
+    if (e instanceof Anthropic.AuthenticationError) return reject("API key Claude ditolak (tidak valid atau dicabut).")
+    if (e instanceof Anthropic.NotFoundError) return reject(`Model Claude "${model}" tidak ditemukan untuk API key ini.`)
+    if (e instanceof Anthropic.PermissionDeniedError) return reject("API key Claude tidak memiliki izin untuk model ini.")
+    if (e instanceof Anthropic.RateLimitError) return unreachable("Batas pemakaian tercapai; API key valid tetapi coba lagi nanti.")
+    if (e instanceof Anthropic.APIError) return unreachable(`Claude membalas status ${e.status ?? "jaringan"}.`)
+    return unreachable("Tidak dapat terhubung (periksa koneksi internet server).")
   }
 }

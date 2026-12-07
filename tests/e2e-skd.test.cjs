@@ -150,30 +150,57 @@ const P = "(app)/ujian/actions"
     const FAKE = "sk-ant-api03-E2Etestkey0000000000000000000000000000000000wxyz"
     r = await act(admin, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", anthropicKey: FAKE })])
     check("Admin memanggil saveAiSettings → ditolak", r?.ok !== true)
-    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", anthropicKey: "bukan-kunci" })])
-    check("Format API key salah → ditolak", r?.ok === false && !!r.fieldErrors?.anthropicKey, JSON.stringify(r))
+    // Validasi format dinamis: hanya menolak yang pasti salah salin (spasi, terlalu pendek, karakter tak terlihat).
+    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", anthropicKey: "kunci salah salin" })])
+    check("Format API key: berisi spasi → ditolak", r?.ok === false && !!r.fieldErrors?.anthropicKey, JSON.stringify(r))
+    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", geminiKey: "pendek" })])
+    check("Format API key: terlalu pendek → ditolak", r?.ok === false && !!r.fieldErrors?.geminiKey, JSON.stringify(r))
+    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", geminiKey: "AQ.E2E​fake00000000000000000000" })])
+    check("Format API key: karakter tak terlihat (zero-width) → ditolak", r?.ok === false && !!r.fieldErrors?.geminiKey, JSON.stringify(r))
+
+    // Simpan kunci palsu: server dengan verifikasi (bawaan) menolaknya lewat penyedia; server uji dengan
+    // AI_SKIP_KEY_CHECK=1 menyimpannya agar enkripsi/penyamaran dapat diuji tanpa kunci asli.
     r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "auto", anthropicKey: FAKE })])
-    check("Super Admin menempel API key Claude", r?.ok === true, JSON.stringify(r))
-    const storedCfg = (await one(`select value from site_settings where key='ai.config'`))?.value
-    check("API key tersimpan terenkripsi (tidak ada teks asli di database)", !!storedCfg?.anthropicKey && String(storedCfg.anthropicKey).startsWith("v1.") && !JSON.stringify(storedCfg).includes(FAKE.slice(10)), JSON.stringify(storedCfg))
-    const aiPage2 = await html(sa, "/admin/ai")
-    check("Halaman hanya menampilkan kunci tersamar (sk-ant-…wxyz)", aiPage2.includes("sk-ant-…wxyz") && !aiPage2.includes(FAKE))
-    check("Log audit tidak memuat API key", !JSON.stringify(await all(`select metadata from audit_logs where action like 'AI_%' order by "createdAt" desc limit 3`)).includes(FAKE))
-    check("AI Generator kini aktif (penyedia Claude)", (await html(admin, "/bank-soal/ai")).includes("Penyedia: Claude"))
-    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "gemini" })])
-    check("Simpan tanpa mengetik kunci → kunci lama tetap", r?.ok === true && (await one(`select value from site_settings where key='ai.config'`)).value.anthropicKey === storedCfg.anthropicKey)
-    r = await act(sa, "/admin/ai", AI, "checkAiConnection", ["anthropic"])
-    check("Uji koneksi dengan kunci palsu → gagal dengan pesan jelas", r?.ok === false && /ditolak|tidak valid|status|terhubung/i.test(r.error), JSON.stringify(r))
-    r = await act(sa, "/admin/ai", AI, "removeAiKey", ["anthropic"])
-    check("Hapus kunci tersimpan", r?.ok === true && !(await one(`select value from site_settings where key='ai.config'`)).value.anthropicKey)
-    // API lain (kompatibel OpenAI): simpan preset + uji koneksi ke OpenAI dengan kunci palsu.
+    const verifyMode = r?.ok !== true
+    if (verifyMode) {
+      console.log("  (mode verifikasi penyedia aktif — uji penyimpanan kunci palsu dilewati)")
+      check("Verifikasi saat simpan: kunci Claude palsu ditolak Anthropic & tidak tersimpan", !!r?.fieldErrors?.anthropicKey && !(await one(`select 1 from site_settings where key='ai.config'`)), JSON.stringify(r))
+      for (const [field, key] of [["geminiKey", "AQ.E2Efake0000000000TestOnly0000000000000000xYz"], ["geminiKey", "AIzaE2Efake000000000000000000000000000"]]) {
+        r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "gemini", [field]: key })])
+        check(`Verifikasi saat simpan: format ${key.slice(0, 4)}… lolos format, ditolak Google`, r?.ok === false && /ditolak/.test(r.fieldErrors?.[field] ?? ""), JSON.stringify(r))
+      }
+      r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "openai", openaiBaseUrl: "https://api.openai.com/v1", openaiModel: "model-x", openaiKey: "sk-E2Efake000000000000000000000000" })])
+      check("Verifikasi saat simpan: kunci OpenAI palsu ditolak", r?.ok === false && !!r.fieldErrors?.openaiKey, JSON.stringify(r))
+    } else {
+      check("Super Admin menempel API key Claude", r?.ok === true, JSON.stringify(r))
+      const storedCfg = (await one(`select value from site_settings where key='ai.config'`))?.value
+      check("API key tersimpan terenkripsi (tidak ada teks asli di database)", !!storedCfg?.anthropicKey && String(storedCfg.anthropicKey).startsWith("v1.") && !JSON.stringify(storedCfg).includes(FAKE.slice(10)), JSON.stringify(storedCfg))
+      const aiPage2 = await html(sa, "/admin/ai")
+      check("Halaman hanya menampilkan kunci tersamar (sk-ant-…wxyz)", aiPage2.includes("sk-ant-…wxyz") && !aiPage2.includes(FAKE))
+      check("Log audit tidak memuat API key", !JSON.stringify(await all(`select metadata from audit_logs where action like 'AI_%' order by "createdAt" desc limit 3`)).includes(FAKE))
+      check("AI Generator kini aktif (penyedia Claude)", (await html(admin, "/bank-soal/ai")).includes("Penyedia: Claude"))
+      r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "gemini" })])
+      check("Simpan tanpa mengetik kunci → kunci lama tetap", r?.ok === true && (await one(`select value from site_settings where key='ai.config'`)).value.anthropicKey === storedCfg.anthropicKey)
+      r = await act(sa, "/admin/ai", AI, "checkAiConnection", ["anthropic"])
+      check("Uji koneksi dengan kunci palsu → gagal dengan pesan jelas", r?.ok === false && /ditolak|tidak valid|status|terhubung/i.test(r.error), JSON.stringify(r))
+      r = await act(sa, "/admin/ai", AI, "removeAiKey", ["anthropic"])
+      check("Hapus kunci tersimpan", r?.ok === true && !(await one(`select value from site_settings where key='ai.config'`)).value.anthropicKey)
+      // Format kunci apa pun yang wajar diterima: format baru AI Studio "AQ.…" (bertitik), format lama "AIza…",
+      // maupun format masa depan yang belum dikenal.
+      for (const key of ["AQ.E2Efake0000000000TestOnly0000000000000000xYz", "AIzaE2Efake000000000000000000000000000", "gx2~future/format+KEY=0000000000"]) {
+        r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "gemini", geminiKey: key })])
+        check(`Format kunci "${key.slice(0, 5)}…" diterima (validasi dinamis)`, r?.ok === true && String((await one(`select value from site_settings where key='ai.config'`)).value.geminiKey).startsWith("v1."), JSON.stringify(r))
+      }
+      await pg.query(`delete from site_settings where key='ai.config'`)
+      r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "openai", openaiBaseUrl: "https://api.openai.com/v1/", openaiModel: "model-x", openaiKey: "sk-E2Efake000000000000000000000000" })])
+      check("API lain: preset OpenAI + kunci tersimpan terenkripsi", r?.ok === true && String((await one(`select value from site_settings where key='ai.config'`)).value.openaiKey).startsWith("v1."), JSON.stringify(r))
+      check("AI Generator memakai penyedia 'API lain'", (await html(admin, "/bank-soal/ai")).includes("Penyedia: API lain"))
+      r = await act(sa, "/admin/ai", AI, "checkAiConnection", ["openai"])
+      check("API lain: uji koneksi kunci palsu → ditolak dengan pesan jelas", r?.ok === false && /ditolak|status/.test(r.error), JSON.stringify(r))
+    }
+    await pg.query(`delete from site_settings where key='ai.config'`)
     r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "openai", openaiBaseUrl: "http://evil.example.com/v1", openaiModel: "model-x" })])
     check("API lain: Base URL http non-lokal ditolak (cegah SSRF)", r?.ok === false && !!r.fieldErrors?.openaiBaseUrl, JSON.stringify(r))
-    r = await act(sa, "/admin/ai", AI, "saveAiSettings", [PREV, form({ provider: "openai", openaiBaseUrl: "https://api.openai.com/v1/", openaiModel: "model-x", openaiKey: "sk-E2Efake000000000000000000000000" })])
-    check("API lain: preset OpenAI + kunci tersimpan terenkripsi", r?.ok === true && String((await one(`select value from site_settings where key='ai.config'`)).value.openaiKey).startsWith("v1."), JSON.stringify(r))
-    check("AI Generator memakai penyedia 'API lain'", (await html(admin, "/bank-soal/ai")).includes("Penyedia: API lain"))
-    r = await act(sa, "/admin/ai", AI, "checkAiConnection", ["openai"])
-    check("API lain: uji koneksi kunci palsu → ditolak dengan pesan jelas", r?.ok === false && /ditolak|status/.test(r.error), JSON.stringify(r))
     check("Halaman Pengaturan AI memuat tutorial", (await html(sa, "/admin/ai")).includes("Tutorial: cara mendapatkan API key"))
     await pg.query(`delete from site_settings where key='ai.config'`)
 

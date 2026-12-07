@@ -19,24 +19,25 @@ const optionalModel = z
   .refine((v) => !v || MODEL.test(v), "Nama model tidak valid")
   .transform((v) => v || null)
 
+/**
+ * Validasi format API key yang DINAMIS: tidak bergantung pada pola awalan/karakter tertentu
+ * (sk-ant-…, AIza…, AQ.…, dst.) karena penyedia dapat mengubah formatnya kapan saja. Hanya menolak
+ * yang pasti salah salin: kosong/terlalu pendek/panjang, spasi/baris baru, atau karakter tak terlihat.
+ * Keabsahan sebenarnya diputuskan penyedia lewat verifikasi saat menyimpan (verifyNewKeys).
+ */
+const apiKey = z
+  .string()
+  .trim()
+  .optional()
+  .refine((v) => !v || (v.length >= 8 && v.length <= 500), "Panjang API key tidak wajar (8–500 karakter)")
+  .refine((v) => !v || /^[\x21-\x7E]+$/.test(v), "API key mengandung spasi atau karakter tak terlihat — salin ulang dari halaman penyedia")
+
 const schema = z.object({
   provider: z.enum(["auto", "anthropic", "gemini", "openai"], "Pilih penyedia"),
   // Kosong = kunci tersimpan tidak diubah. Kunci baru hanya dikirim sekali dari form, tidak pernah dikembalikan.
-  anthropicKey: z
-    .string()
-    .trim()
-    .optional()
-    .refine((v) => !v || (/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(v) && v.length <= 300), "API key Claude diawali sk-ant-…"),
-  geminiKey: z
-    .string()
-    .trim()
-    .optional()
-    .refine((v) => !v || /^[A-Za-z0-9_\-]{20,200}$/.test(v), "API key Gemini tidak valid"),
-  openaiKey: z
-    .string()
-    .trim()
-    .optional()
-    .refine((v) => !v || /^[A-Za-z0-9_\-.:]{16,300}$/.test(v), "API key tidak valid"),
+  anthropicKey: apiKey,
+  geminiKey: apiKey,
+  openaiKey: apiKey,
   anthropicModel: optionalModel,
   geminiModel: optionalModel,
   openaiModel: optionalModel,
@@ -55,6 +56,8 @@ export async function saveAiSettings(_prev: ActionResult, formData: FormData): P
   const parsed = schema.safeParse(formObject(formData))
   if (!parsed.success) return zodFail(parsed.error)
   const v = parsed.data
+  const verify = await verifyNewKeys(v)
+  if (verify.error) return verify.error
   const stored = await loadStoredAiConfig()
   const next: StoredAiConfig = {
     provider: v.provider,
@@ -85,7 +88,35 @@ export async function saveAiSettings(_prev: ActionResult, formData: FormData): P
     },
   })
   refresh()
-  return ok("Pengaturan AI disimpan.")
+  return ok(["Pengaturan AI disimpan.", ...verify.notes].join(" "))
+}
+
+/**
+ * Verifikasi kunci BARU ke penyedianya sebelum disimpan. Ditolak penyedia (kunci salah/dicabut,
+ * model salah) → batal simpan dengan pesan di kolomnya. Penyedia tidak terjangkau (jaringan, kuota,
+ * server sibuk) → tetap disimpan dengan catatan. AI_SKIP_KEY_CHECK=1 mematikan verifikasi (uji otomatis
+ * tanpa internet/kunci asli).
+ */
+async function verifyNewKeys(v: z.infer<typeof schema>): Promise<{ error?: ActionResult; notes: string[] }> {
+  const notes: string[] = []
+  if (process.env.AI_SKIP_KEY_CHECK === "1") return { notes }
+  const config = await getAiConfig()
+  const jobs = (
+    [
+      ["anthropic", "anthropicKey", v.anthropicKey, v.anthropicModel ?? config.anthropicModel, null],
+      ["gemini", "geminiKey", v.geminiKey, v.geminiModel ?? config.geminiModel, null],
+      ["openai", "openaiKey", v.openaiKey, v.openaiModel ?? config.openaiModel ?? "", v.openaiBaseUrl ?? config.openaiBaseUrl],
+    ] as const
+  ).filter(([, , key]) => !!key)
+  const results = await Promise.all(jobs.map(([provider, , key, model, baseUrl]) => testAiConnection(provider, key!, model, baseUrl)))
+  const errors: Record<string, string> = {}
+  results.forEach((r, i) => {
+    const [provider, field] = jobs[i]
+    if (r.rejected) errors[field] = r.message
+    else if (!r.ok) notes.push(`Catatan ${PROVIDER_NAME[provider]}: kunci belum dapat diverifikasi (${r.message}).`)
+  })
+  if (Object.keys(errors).length) return { error: fail("API key ditolak penyedia — tidak disimpan. Periksa kolom yang ditandai.", errors), notes }
+  return { notes }
 }
 
 /** Hapus API key tersimpan untuk satu penyedia (kunci dari .env, bila ada, kembali dipakai). */
