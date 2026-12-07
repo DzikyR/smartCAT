@@ -22,6 +22,7 @@ import {
   ScrollText,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Square,
   TimerOff,
   TimerReset,
@@ -43,6 +44,10 @@ import { examRules } from "@/lib/exam/rules"
 import { effectiveSebKeys } from "@/lib/exam/guard"
 import { parseIpList } from "@/lib/exam/security"
 import { cn } from "@/lib/utils"
+import { sanitizeOptions, sanitizeRichText } from "@/lib/exam/svg"
+import { describeFormasi, formasiOf, totalQuestionsOf } from "@/lib/exam/skd"
+import { getSkdRegulation } from "@/lib/exam/regulation"
+import { RichContent } from "@/components/question/rich-content"
 import { BarChart } from "@/components/charts/bar-chart"
 import { ExamRulesList } from "@/components/exam/exam-rules"
 import { EmptyState, StatCard, str, UrlTabs } from "@/components/shell/page-parts"
@@ -60,6 +65,7 @@ import {
   addFromBank,
   deleteExam,
   duplicateExam,
+  fillSkdFromBank,
   extendTime,
   finishAttempts,
   reopenAttempt,
@@ -78,7 +84,7 @@ import { AttachmentList } from "@/components/exam/attachment-list"
 export const metadata: Metadata = { title: "Detail Ujian" }
 
 type Option = { id: string; text: string }
-type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[] } | null
+type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[]; scores?: Record<string, number> } | null
 const TABS = [
   { key: "ringkasan", label: "Ringkasan" },
   { key: "soal", label: "Soal" },
@@ -301,7 +307,7 @@ function SummaryTab({ exam, questions, report }: { exam: Exam; questions: number
           <CardContent>
             <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
               <li>
-                Buat berkas konfigurasi di <strong>SEB Config Tool</strong>: Start URL <code className="rounded bg-muted px-1">{appOrigin}/login</code>, izinkan domain SmartTest di URL Filter, aktifkan
+                Buat berkas konfigurasi di <strong>SEB Config Tool</strong>: Start URL <code className="rounded bg-muted px-1">{appOrigin}/login</code>, izinkan domain SmartCAT di URL Filter, aktifkan
                 &ldquo;Send Config Key&rdquo;, Quit URL <code className="rounded bg-muted px-1">{appOrigin}/ujian/selesai</code>.
               </li>
               <li>
@@ -335,11 +341,16 @@ async function QuestionsTab({
   totalPoints: number
   features: FeatureKey[]
 }) {
-  const bank = await db.question.findMany({
-    where: { subjectId: exam.subjectId },
-    orderBy: [{ topic: "asc" }, { createdAt: "asc" }],
-    select: { id: true, type: true, prompt: true, points: true, topic: true, difficulty: true },
-  })
+  const [bank, regulation] = await Promise.all([
+    db.question.findMany({
+      where: { subjectId: exam.subjectId },
+      orderBy: [{ topic: "asc" }, { createdAt: "asc" }],
+      select: { id: true, type: true, prompt: true, points: true, topic: true, difficulty: true },
+    }),
+    getSkdRegulation(),
+  ])
+  const skdTotal = totalQuestionsOf(regulation.composition)
+  const formasi = formasiOf(regulation, exam.skdFormasi)
   if (exam.workType === "ASSIGNMENT") {
     const attachments = await db.examAttachment.findMany({ where: { examId: exam.id }, orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, size: true } })
     return (
@@ -364,6 +375,11 @@ async function QuestionsTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {questions.length} soal · total {totalPoints} poin{locked && " · dikunci karena sudah ada peserta yang mengumpulkan"}
+          {exam.scoringMode === "SKD_CPNS" && (
+            <span className="block text-xs">
+              SKD · {formasi.name}: {describeFormasi(formasi)} ({regulation.dasarHukum})
+            </span>
+          )}
         </p>
         {!locked && (
           <div className="flex flex-wrap gap-2">
@@ -381,6 +397,11 @@ async function QuestionsTab({
             >
               <BankPickerFields items={bank.map((b) => ({ ...b, used: used.has(b.id) }))} topics={topics} />
             </FormDialog>
+            {exam.scoringMode === "SKD_CPNS" && questions.length === 0 && (
+              <ActionButton action={fillSkdFromBank.bind(null, exam.id)} variant="secondary" className="rounded-xl">
+                <Sparkles aria-hidden /> Isi {skdTotal} soal SKD dari bank
+              </ActionButton>
+            )}
             {features.includes("bank-soal.massal") && (
               <Link href={`/bank-soal/massal?exam=${exam.id}`} className={buttonVariants({ variant: "outline", className: "rounded-xl" })}>
                 <Layers aria-hidden /> Buat massal
@@ -406,26 +427,39 @@ async function QuestionsTab({
           )}
           <form id="exam-questions" className="flex flex-col gap-3">
             {questions.map((q, i) => {
-              const options = (q.options as Option[] | null) ?? []
+              const options = sanitizeOptions(q.options as Option[] | null) ?? []
               const key = q.answerKey as AnswerKey
               return (
                 <article key={q.id} className="flex gap-3 rounded-2xl bg-card p-4 ring-1 ring-border/60">
                   {!locked && <input type="checkbox" name="qid" value={q.id} className="mt-1.5 size-4 shrink-0 accent-primary" aria-label={`Pilih soal ${i + 1}`} />}
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-sm font-bold text-secondary-foreground tabular-nums">{i + 1}</span>
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <p className="text-sm whitespace-pre-wrap">{q.prompt}</p>
-                    {q.type === "MULTIPLE_CHOICE" && (
+                    <RichContent text={sanitizeRichText(q.prompt)} className="text-sm" />
+                    {(q.type === "MULTIPLE_CHOICE" || q.type === "PG_TKP") && (
                       <ul className="grid gap-1 text-sm sm:grid-cols-2">
-                        {options.map((o, j) => (
-                          <li key={o.id} className={cn("flex gap-2 rounded-lg px-2 py-1", o.id === key?.optionId ? "bg-tint-green font-medium text-tint-green-fg" : "bg-muted/60")}>
-                            <span className="font-semibold">{String.fromCharCode(65 + j)}.</span> <span className="min-w-0 flex-1">{o.text}</span>
-                          </li>
-                        ))}
+                        {options.map((o, j) => {
+                          const weight = q.type === "PG_TKP" ? key?.scores?.[o.id] : undefined
+                          const best = q.type === "PG_TKP" ? weight === 5 : o.id === key?.optionId
+                          return (
+                            <li key={o.id} className={cn("flex gap-2 rounded-lg px-2 py-1", best ? "bg-tint-green font-medium text-tint-green-fg" : "bg-muted/60")}>
+                              <span className="font-semibold">{String.fromCharCode(65 + j)}.</span>
+                              <RichContent text={o.text} className="min-w-0 flex-1" />
+                              {weight !== undefined && <span className="shrink-0 font-bold tabular-nums">{weight}</span>}
+                            </li>
+                          )
+                        })}
                       </ul>
+                    )}
+                    {q.pembahasan && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-muted-foreground">Pembahasan</summary>
+                        <RichContent text={sanitizeRichText(q.pembahasan)} className="mt-1 rounded-lg bg-muted/50 p-2" />
+                      </details>
                     )}
                     {q.type === "TRUE_FALSE" && <p className="text-sm text-tint-green-fg">Kunci: {key?.value ? "Benar" : "Salah"}</p>}
                     {q.type === "SHORT_ANSWER" && <p className="text-sm text-tint-green-fg">Diterima: {key?.accepted?.join(" / ")}</p>}
                     <p className="text-xs text-muted-foreground">
+                      {q.subtes && <span className="mr-1 font-bold">{q.subtes} ·</span>}
                       {QUESTION_TYPE_LABEL[q.type]} · {q.points} poin
                     </p>
                   </div>

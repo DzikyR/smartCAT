@@ -1,47 +1,58 @@
-# SmartTest
+# SmartCAT
 
-Platform **ujian online berbasis komputer (CBT)** untuk kuis, UTS, UAS, try out, dan tes umum — dengan bank soal, impor soal dari **Microsoft Word & Excel**, pembuatan soal massal, dan pengamanan ujian berlapis.
+**Platform Simulasi CAT SKD CPNS 2026** — tryout Seleksi Kompetensi Dasar (TWK, TIU, TKP) dengan tampilan CAT, penilaian Nilai Ambang Batas, pembahasan lengkap, bank soal, impor Word/Excel, dan AI Question Generator. Dibangun di atas mesin CBT **SmartTest** (kelas, tugas, sesi publik, pengamanan ujian tetap tersedia).
 
-## Fitur
+## Fitur SKD CPNS 2026
 
-**Peran**
-| Role | Kewenangan |
-|---|---|
-| Super Admin | Seluruh sistem, termasuk mengelola akun Admin & melihat log aktivitas |
-| Admin | Pengguna (dosen & peserta), mata uji, kelompok peserta, semua ujian |
-| Dosen (Pengajar) | Membuat mata uji sendiri tanpa persetujuan admin (otomatis menjadi pengelolanya), bank soal & ujian pada mata uji yang ia kelola, koreksi esai, pengawasan |
-| Peserta | Mengerjakan ujian yang ditujukan untuknya, melihat hasil |
+**Aturan ujian** (bawaan: KepmenPANRB No. 674 Tahun 2026 — Formasi Umum). Dapat diubah Super Admin/Admin di **Administrasi → Regulasi SKD**: dasar hukum, durasi, komposisi soal, dan daftar formasi dengan ambang batas masing-masing (mis. Cumlaude, Disabilitas; ambang boleh dikosongkan, opsional skor total minimal). Setiap ujian SKD memilih formasinya; hasil yang sudah dinilai menyimpan aturannya sendiri sehingga tidak berubah bila regulasi diganti.
 
-**Mata uji** — *Mata Kuliah* atau *Umum* (tes masuk, TOEFL, psikotes, pelatihan), masing-masing dengan dosen pengelola.
+| Subtes | No. soal | Jumlah | Skor maks | Nilai Ambang Batas |
+|---|---|---|---|---|
+| TWK — Tes Wawasan Kebangsaan | 1–30 | 30 | 150 | ≥ 65 |
+| TIU — Tes Intelegensia Umum | 31–65 | 35 | 175 | ≥ 80 |
+| TKP — Tes Karakteristik Pribadi | 66–110 | 45 | 225 | ≥ 166 |
 
-**Bank soal** — pilihan ganda (2–6 pilihan), benar/salah, isian singkat, esai; topik & tingkat kesulitan.
-- **Buat soal massal**: tulis puluhan soal sekaligus, tampil **N soal per halaman** (1/5/10/20), draf tersimpan di perangkat, soal belum lengkap ditandai.
-- **Impor** dari **Excel (.xlsx)**, **Word (.docx)**, atau tempel teks — dengan **pratinjau** sebelum disimpan dan templat yang bisa diunduh.
+- 100 menit, 1 soal per layar, kumpul otomatis saat waktu habis. Lulus = ketiga ambang batas terpenuhi.
+- TWK/TIU: benar 5, salah/kosong 0. TKP: setiap pilihan bernilai 1–5 (jenis soal **PG_TKP**).
+- Mode penilaian **SKD CPNS 2026** pada ujian: urutan blok TWK → TIU → TKP tetap; pengacakan hanya di dalam blok.
 
-**Ujian**
-- Admin/dosen mengatur **durasi pengerjaan**, jadwal buka/tutup, jumlah kesempatan, nilai lulus, token, acak soal/pilihan, dan **jumlah soal per halaman** di lembar peserta.
-- Peserta: semua peserta aktif atau kelompok tertentu.
-- Isi soal dari bank (pilih manual atau **acak N soal** per topik/jenis/kesulitan), buat massal, atau impor.
-- Lembar ujian CBT: panel nomor soal (terjawab/ragu-ragu/kosong), ragu-ragu, ukuran huruf, timer, **simpan otomatis** (server + perangkat), kumpul otomatis saat waktu habis.
-- Pengawasan langsung: status tiap peserta, **tambah waktu per peserta**, reset perangkat, akhiri paksa, hentikan/buka sesi.
-- Koreksi otomatis PG/BS/isian, koreksi manual esai, umpan balik; statistik, sebaran nilai, analisis butir soal, **ekspor Excel**.
-- **Tata tertib** otomatis (mengikuti pengaturan) + aturan tambahan, terlihat oleh pengelola & peserta (juga selama ujian).
+**Lembar ujian CAT** — panel nomor soal per blok subtes (terjawab / ragu-ragu / kosong), ragu-ragu, ukuran huruf, timer, simpan otomatis (server + perangkat), dan gambar **SVG** untuk soal figural/matriks 3×3 (disanitasi dengan allowlist).
 
-**Pengamanan**
-- *Tingkat 1* (bawaan kuis/latihan): wajib layar penuh, blokir salin/tempel/klik kanan, kunci satu perangkat, batas pelanggaran keluar halaman → kumpul otomatis, batas jaringan IP/CIDR.
-- *Tingkat 2* (bawaan UTS/UAS): wajib **Safe Exam Browser**, diverifikasi dengan hash Config Key (`X-SafeExamBrowser-ConfigKeyHash` / JavaScript API SEB).
-- Login dengan email atau NIM/username, kunci akun setelah 5× gagal, rate limit, password sementara wajib diganti, sesi dicabut saat password diganti, CSP & header keamanan, log aktivitas.
+**Hasil & pembahasan** (`/hasil/[id]`) — skor per subtes, status tiap ambang batas, status akhir LULUS / TIDAK LULUS, lalu pembahasan lengkap: kunci TWK/TIU, poin 1–5 setiap opsi TKP, dan jawaban peserta. Pembahasan dibuka per ujian lewat opsi *Tampilkan pembahasan ke peserta*.
+
+**Preset "Tryout SKD CPNS 2026"** — di *Kelola Ujian → Buat Ujian → Gunakan preset*; setelah disimpan, tombol *Isi 110 soal SKD dari bank* mengambil soal acak sesuai komposisi 30/35/45.
+
+**Bank soal** — subtes & pembahasan per soal, filter subtes, form PG berbobot TKP, editor soal massal, impor Excel/Word, dan **AI Question Generator & Extractor** (*Bank Soal → AI Generator*):
+1. *Generate dari Topik*: pilih subtes, materi kisi-kisi 2026, jumlah & tingkat kesulitan.
+2. *Ekstrak & Konversi*: tempel teks/contoh soal → diparafrase menjadi variasi HOTS baru, lengkap dengan bobot TKP, pembahasan, dan SVG figural.
+
+Hasil AI **selalu** masuk Pratinjau Impor (dapat dibuang per soal) dan divalidasi ulang di server sebelum disimpan. Penyedia: Claude (model bawaan `claude-opus-5-5`) atau Gemini. API key ditempel Super Admin di **Administrasi → Pengaturan AI** (dienkripsi AES-256-GCM, dapat diuji koneksinya) atau lewat `.env` (`ANTHROPIC_API_KEY` / `GEMINI_API_KEY`). Dibatasi 10 permintaan/jam per pengguna dan dapat dimatikan di *Kontrol Fitur* (`bank-soal.ai`).
+
+**Paket soal bawaan** — 110 soal HOTS kisi-kisi 2026 beserta pembahasan (`prisma/seeds/`): TWK 30, TIU 35 (termasuk penalaran induktif, perbandingan kuantitatif 3 data, 9 soal figural & matriks 3×3 SVG), TKP 45 (termasuk 8 soal Adaptasi TIK/AI).
+
+**Dua mode login peserta** (panduan: `docs/PANDUAN-LOGIN.md`)
+1. *Akun terdaftar / Google* — pendaftar baru menunggu **verifikasi admin** (Administrasi → Pengguna → Menunggu verifikasi).
+2. *Kode kupon* — Admin membuat kupon massal di **Administrasi → Kupon Login** (batch, masa berlaku, kelompok), ekspor Excel, peserta masuk lewat tab **Kode Kupon**.
+
+**Pengaturan AI** (Super Admin): tempel API key Gemini, Claude, atau API lain yang kompatibel OpenAI (OpenAI, DeepSeek, Groq, OpenRouter, Mistral, Together, Ollama). Tutorial: `docs/TUTORIAL-AI-API-KEY.md`.
+
+## Fitur bawaan SmartTest
+
+- **Peran**: Super Admin, Admin, Pengajar (Dosen), Peserta. Mata uji, kelas & kode kelas, tugas, materi, sesi ujian publik dengan ruang tunggu.
+- **Ujian**: jadwal, durasi, token, kesempatan, acak soal/pilihan, kelompok peserta, tata tertib, pengawasan langsung (tambah waktu, reset perangkat, akhiri paksa), koreksi esai, statistik & analisis butir, ekspor Excel (kolom TWK/TIU/TKP/Lulus NAB untuk tryout SKD).
+- **Pengamanan**: layar penuh, blokir salin-tempel, satu perangkat, batas pelanggaran, batas IP, Safe Exam Browser; login dengan kunci akun, rate limit, CSP, log aktivitas.
 
 ## Teknologi
-Next.js 16 (App Router, Server Actions, Cache Components) · React 19 · Prisma 7 + PostgreSQL · NextAuth v5 · Tailwind CSS 4 · ExcelJS · Mammoth · docx
+Next.js 16 (App Router, Server Actions, Cache Components) · React 19 · Prisma 7 + PostgreSQL · NextAuth v5 · Tailwind CSS 4 · ExcelJS · Mammoth · docx · sanitize-html · Anthropic SDK
 
 ## Menjalankan
 
 ```bash
 npm install                 # juga menjalankan prisma generate
-cp .env.example .env        # isi DATABASE_URL & AUTH_SECRET
+cp .env.example .env        # isi DATABASE_URL, AUTH_SECRET; opsional ANTHROPIC_API_KEY / GEMINI_API_KEY
 npx prisma migrate deploy   # buat tabel
-npm run db:seed             # data contoh + akun demo (password dicetak & disimpan ke .akun-demo.txt)
+npm run db:seed             # akun demo (password dicetak & disimpan ke .akun-demo.txt) + data contoh
+npm run seed:cpns2026       # 110 soal SKD + ujian "Tryout SKD CPNS 2026 - Paket 1"
 npm run dev                 # http://localhost:3000
 ```
 
@@ -49,36 +60,39 @@ Produksi: `npm run build && npm start` di belakang reverse proxy HTTPS (atur `AU
 
 ## Format impor soal
 
-**Excel** — satu baris satu soal, kolom: `Jenis | Pertanyaan | A | B | C | D | E | F | Kunci | Poin | Topik | Kesulitan`
-- Jenis: `PG`, `BS`, `Isian`, `Esai` · Kunci PG = huruf (`B`), BS = `Benar`/`Salah`, Isian = `jawaban1 | jawaban2`, Esai dikosongkan.
+**Excel** — satu baris satu soal: `Jenis | Subtes | Pertanyaan | A | B | C | D | E | F | Kunci | Poin | Topik | Kesulitan | Pembahasan`
+- Jenis `PG` (kunci huruf, mis. `B`), `PG_TKP` (kunci bobot `A:5|B:4|C:3|D:2|E:1` — nilai 1–5, masing-masing tepat sekali), `BS`, `Isian`, `Esai`.
+- Subtes `TWK` / `TIU` / `TKP` (opsional). Poin kosong = 5 untuk soal bersubtes. Kolom Subtes & Pembahasan opsional — templat SmartTest lama tetap terbaca.
 
-**Word / teks** — soal bernomor (nomor diketik manual), tanda `*` pada jawaban benar atau baris `Kunci:`:
+**Word / teks** — soal bernomor (nomor diketik manual):
 ```
-1. Ibukota Indonesia adalah ...
-A. Bandung
-*B. Jakarta
-Poin: 2
-Kesulitan: Mudah
-
-2. Jelaskan konsep rekursi!
-Poin: 10
+66. Atasan meminta Anda memakai AI untuk merangkum aduan warga ...
+A. ...
+B. ...
+C. ...
+D. ...
+E. ...
+Subtes: TKP
+Kunci: A:1|B:3|C:5|D:4|E:2
+Topik: Adaptasi TIK
+Pembahasan: Opsi terbaik melindungi data pribadi dan memverifikasi keluaran AI.
 ```
-Templat Excel & Word tersedia di menu **Bank Soal → Impor**.
+Tanda `*` di depan pilihan atau `Kunci: B` untuk PG biasa. `Pembahasan:` boleh beberapa paragraf. Gambar figural: tempel blok `<svg viewBox="…">…</svg>` di pertanyaan, pilihan, atau pembahasan.
 
-## Safe Exam Browser (UTS/UAS)
-1. Buat berkas `.seb` di *SEB Config Tool*: Start URL `<AUTH_URL>/login`, izinkan domain SmartTest di URL Filter, aktifkan *Send Config Key*, Quit URL `<AUTH_URL>/ujian/selesai`.
+Templat Excel & Word tersedia di **Bank Soal → Impor**.
+
+## Safe Exam Browser
+1. Buat berkas `.seb` di *SEB Config Tool*: Start URL `<AUTH_URL>/login`, izinkan domain SmartCAT di URL Filter, aktifkan *Send Config Key*, Quit URL `<AUTH_URL>/ujian/selesai`.
 2. Salin **Config Key** ke `SEB_CONFIG_KEYS` (atau per ujian di pengaturan ujian).
 3. Opsional: unggah berkas `.seb` dan isi `SEB_CONFIG_URL`.
-
-SEB tersedia untuk Windows, macOS, dan iOS/iPadOS (tidak untuk Android).
 
 ## Pengujian
 
 | Perintah | Isi |
 |---|---|
-| `npm run test:unit` | Parser impor (teks/Word), validasi baris Excel, pengacakan, IP/SEB, tata tertib |
-| `npx tsx --conditions=react-server tests/office.test.mts` | Templat Excel/Word dibuat lalu dibaca kembali; berkas rusak ditolak |
-| `node tests/e2e.test.cjs` | Alur lengkap lewat HTTP: RBAC, buat ujian, soal massal, impor Excel, token, kunci perangkat, tambah waktu, koreksi, ekspor, impor pengguna |
-| `node tests/browser/ui.test.cjs` | Uji di Microsoft Edge + tangkapan layar (`tests/shots/`); sekali: `cd tests/browser && npm install` |
+| `npm run test:unit` | Parser impor, validasi Excel, PG_TKP & bobot, penilaian SKD & ambang batas, tata letak per subtes, sanitizer SVG, validasi 110 soal seeder |
+| `npx tsx --conditions=react-server tests/office.test.mts` | Templat Excel/Word dibuat lalu dibaca kembali |
+| `node tests/e2e-skd.test.cjs` | Alur tryout SKD lewat HTTP: mulai, kunci tidak bocor, kumpul, skor subtes & NAB, halaman pembahasan, isolasi antarpeserta |
+| `node tests/e2e.test.cjs` | Alur SmartTest lengkap (RBAC, ujian, impor, kelas, sesi, reset password) |
 
-Uji HTTP/browser membutuhkan server berjalan: `npm run build && npm start -- -p 3123`, database berisi data seed. Data uji dibuat dan dihapus sendiri.
+Uji HTTP membutuhkan server berjalan: `npm run build && MAIL_TRANSPORT=file npm start -- -p 3123`, database berisi `db:seed` dan `seed:cpns2026`. Data uji dibuat dan dihapus sendiri.

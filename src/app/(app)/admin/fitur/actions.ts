@@ -63,7 +63,13 @@ export async function resetFeature(key: string): Promise<ActionResult> {
 // Akses publik: pendaftaran mandiri & login Google
 // ---------------------------------------------------------------------------
 
-const AUTH_KEYS = ["registrationOpen", "googleLogin"] as const
+const AUTH_KEYS = ["registrationOpen", "googleLogin", "requireApproval", "couponLogin"] as const
+const AUTH_LABEL: Record<(typeof AUTH_KEYS)[number], [string, string, string]> = {
+  registrationOpen: ["Pendaftaran mandiri", "dibuka", "ditutup"],
+  googleLogin: ["Masuk dengan Google", "dibuka", "ditutup"],
+  requireApproval: ["Verifikasi admin untuk akun baru", "diwajibkan", "tidak diwajibkan"],
+  couponLogin: ["Login dengan kode kupon", "dibuka", "ditutup"],
+}
 
 export async function setAuthSetting(key: string, enabled: boolean): Promise<ActionResult> {
   const actor = await requireRole("SUPER_ADMIN")
@@ -74,5 +80,6 @@ export async function setAuthSetting(key: string, enabled: boolean): Promise<Act
   await audit("AUTH_SETTING_CHANGED", { userId: actor.id, entity: "SiteSetting", entityId: "auth", severity: "WARNING", metadata: { [key]: enabled } })
   updateTag(SITE_TAGS.auth)
   refresh()
-  return ok(`${key === "registrationOpen" ? "Pendaftaran mandiri" : "Masuk dengan Google"} ${enabled ? "dibuka" : "ditutup"}.`)
+  const [label, on, off] = AUTH_LABEL[key as (typeof AUTH_KEYS)[number]]
+  return ok(`${label} ${enabled ? on : off}.`)
 }

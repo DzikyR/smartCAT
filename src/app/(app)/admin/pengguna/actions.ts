@@ -121,6 +121,32 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ac
 }
 
 // ---------------------------------------------------------------------------
+// Verifikasi akun peserta (Login Mode 1): daftar mandiri / Google menunggu disetujui
+// ---------------------------------------------------------------------------
+
+/** Setujui akun peserta yang menunggu verifikasi (satu atau banyak). */
+export async function approveUsers(ids: string[]): Promise<ActionResult> {
+  const actor = await requireRole(...ADMINS)
+  const list = [...new Set(Array.isArray(ids) ? ids.map(String) : [])].slice(0, 500)
+  if (list.length === 0) return fail("Tidak ada akun yang dipilih.")
+  const r = await db.user.updateMany({ where: { id: { in: list }, role: "PESERTA", approvedAt: null }, data: { approvedAt: new Date(), isActive: true } })
+  if (r.count === 0) return fail("Akun sudah diverifikasi atau tidak ditemukan.")
+  await audit("USERS_APPROVED", { userId: actor.id, entity: "User", metadata: { count: r.count, ids: list.slice(0, 50) } })
+  refresh()
+  return ok(`${r.count} akun disetujui dan dapat login.`)
+}
+
+/** Tolak pendaftaran: akun dinonaktifkan (tidak dihapus — jejak tetap ada; bisa dihapus lewat hapus massal). */
+export async function rejectUser(userId: string): Promise<ActionResult> {
+  const actor = await requireRole(...ADMINS)
+  const r = await db.user.updateMany({ where: { id: String(userId), role: "PESERTA", approvedAt: null, isActive: true }, data: { isActive: false } })
+  if (r.count === 0) return fail("Akun tidak ditemukan atau sudah diproses.")
+  await audit("USER_REJECTED", { userId: actor.id, entity: "User", entityId: userId, severity: "WARNING" })
+  refresh()
+  return ok("Pendaftaran ditolak — akun dinonaktifkan.")
+}
+
+// ---------------------------------------------------------------------------
 // Impor pengguna dari Excel: Nama | Email | Username/NIM | Role | Kelompok
 // ---------------------------------------------------------------------------
 

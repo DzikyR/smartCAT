@@ -31,6 +31,9 @@ export type ExamDefaults = {
   shuffleQuestions: boolean
   shuffleOptions: boolean
   showScore: boolean
+  showReview: boolean
+  scoringMode: "STANDARD" | "SKD_CPNS"
+  skdFormasi: string | null
   openToAll: boolean
   requireFullscreen: boolean
   blockCopyPaste: boolean
@@ -66,6 +69,8 @@ export function ExamForm({
   groups,
   categories,
   defaults,
+  preset,
+  formasiOptions,
   submitLabel,
   preselectGroupId,
 }: {
@@ -75,18 +80,27 @@ export function ExamForm({
   /** Kategori aktif (+ kategori ujian ini walau sudah dinonaktifkan) */
   categories: { id: string; name: string; kind: ExamKind }[]
   defaults?: ExamDefaults
+  /** Nilai awal ujian baru dari preset (mis. Tryout SKD CPNS 2026) */
+  preset?: Partial<ExamDefaults>
+  /** Formasi dari Regulasi SKD (formasi pertama = bawaan) */
+  formasiOptions: { key: string; name: string; description: string }[]
   submitLabel: string
   /** Ujian baru dari halaman kelas: kelas itu sudah tercentang. */
   preselectGroupId?: string
 }) {
   const editing = !!defaults
-  const initialCategory = categories.find((c) => c.id === defaults?.categoryId) ?? (defaults ? undefined : categories.find((c) => c.kind === "KUIS"))
+  const d: Partial<ExamDefaults> | undefined = defaults ?? preset
+  const initialCategory =
+    categories.find((c) => c.id === d?.categoryId) ?? (defaults ? undefined : (categories.find((c) => c.kind === (preset?.kind ?? "KUIS")) ?? categories.find((c) => c.kind === "KUIS")))
+  const [scoringMode, setScoringMode] = useState<string>(d?.scoringMode ?? "STANDARD")
+  const [formasi, setFormasi] = useState<string>(formasiOptions.find((f) => f.key === d?.skdFormasi)?.key ?? formasiOptions[0]?.key ?? "")
+  const formasiInfo = formasiOptions.find((f) => f.key === formasi)
   const [categoryId, setCategoryId] = useState(initialCategory?.id ?? "")
-  const kind: ExamKind = categories.find((c) => c.id === categoryId)?.kind ?? defaults?.kind ?? "KUIS"
-  const [workType, setWorkType] = useState<string>(defaults?.workType ?? "QUIZ")
+  const kind: ExamKind = categories.find((c) => c.id === categoryId)?.kind ?? d?.kind ?? "KUIS"
+  const [workType, setWorkType] = useState<string>(d?.workType ?? "QUIZ")
   const assignment = workType === "ASSIGNMENT"
-  const [untimed, setUntimed] = useState(defaults ? !defaults.timed : false)
-  const [openToAll, setOpenToAll] = useState(defaults?.openToAll ?? false)
+  const [untimed, setUntimed] = useState(d?.timed === false)
+  const [openToAll, setOpenToAll] = useState(d?.openToAll ?? false)
   // Tingkat pengamanan bawaan: kuis/latihan = tingkat 1, UTS/UAS = tingkat 2 (Safe Exam Browser).
   const level = isHighStakes(kind) ? 2 : 1
 
@@ -95,7 +109,7 @@ export function ExamForm({
       <Section icon={Clock} title="Informasi & waktu" hint="Admin/dosen menentukan berapa lama soal boleh dikerjakan.">
         <div className="grid gap-4 md:grid-cols-2">
           <FormField name="subjectId" label="Mata uji">
-            <NativeSelect id="subjectId" name="subjectId" defaultValue={defaults?.subjectId ?? subjects[0]?.id}>
+            <NativeSelect id="subjectId" name="subjectId" defaultValue={d?.subjectId ?? subjects[0]?.id}>
               {subjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -131,33 +145,33 @@ export function ExamForm({
         </FormField>
         {assignment && (
           <FormField name="maxPoints" label="Poin maksimal" hint="Mahasiswa menulis jawaban dan/atau mengunggah berkas; Anda memberi poin 0–maks. Tanpa durasi, satu kali pengiriman.">
-            <Input id="maxPoints" name="maxPoints" type="number" inputMode="decimal" min={1} max={1000} step="any" defaultValue={defaults?.maxPoints ?? 100} required />
+            <Input id="maxPoints" name="maxPoints" type="number" inputMode="decimal" min={1} max={1000} step="any" defaultValue={d?.maxPoints ?? 100} required />
           </FormField>
         )}
         <FormField name="title" label="Judul ujian">
-          <Input id="title" name="title" defaultValue={defaults?.title} maxLength={200} required placeholder="mis. UTS Algoritma & Pemrograman" />
+          <Input id="title" name="title" defaultValue={d?.title} maxLength={200} required placeholder="mis. UTS Algoritma & Pemrograman" />
         </FormField>
         <FormField name="instructions" label={assignment ? "Instruksi tugas" : "Petunjuk pengerjaan (opsional)"}>
-          <Textarea id="instructions" name="instructions" defaultValue={defaults?.instructions ?? ""} rows={3} maxLength={10_000} />
+          <Textarea id="instructions" name="instructions" defaultValue={d?.instructions ?? ""} rows={3} maxLength={10_000} />
         </FormField>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <FormField name="durationMinutes" label="Durasi pengerjaan (menit)" hint={untimed ? "Tidak dipakai — tanpa batas durasi." : "Dihitung sejak peserta menekan Mulai."}>
-            <Input id="durationMinutes" name="durationMinutes" type="number" inputMode="numeric" min={1} max={600} defaultValue={defaults?.durationMinutes ?? 60} required readOnly={untimed} className={untimed ? "opacity-50" : undefined} />
+            <Input id="durationMinutes" name="durationMinutes" type="number" inputMode="numeric" min={1} max={600} defaultValue={d?.durationMinutes ?? 60} required readOnly={untimed} className={untimed ? "opacity-50" : undefined} />
           </FormField>
           <FormField name="dueAt" label="Tenggat (WIB)" hint="Opsional. Setelahnya tetap bisa dikumpulkan s.d. waktu tutup, ditandai terlambat.">
-            <Input id="dueAt" name="dueAt" type="datetime-local" defaultValue={toDateTimeInput(defaults?.dueAt)} />
+            <Input id="dueAt" name="dueAt" type="datetime-local" defaultValue={toDateTimeInput(d?.dueAt)} />
           </FormField>
           <FormField name="startAt" label="Dibuka (WIB)" hint="Kosong = langsung">
-            <Input id="startAt" name="startAt" type="datetime-local" defaultValue={toDateTimeInput(defaults?.startAt)} />
+            <Input id="startAt" name="startAt" type="datetime-local" defaultValue={toDateTimeInput(d?.startAt)} />
           </FormField>
           <FormField name="endAt" label="Ditutup (WIB)" hint="Kosong = tanpa batas">
-            <Input id="endAt" name="endAt" type="datetime-local" defaultValue={toDateTimeInput(defaults?.endAt)} />
+            <Input id="endAt" name="endAt" type="datetime-local" defaultValue={toDateTimeInput(d?.endAt)} />
           </FormField>
           <FormField name="maxAttempts" label="Kesempatan mengerjakan">
-            <Input id="maxAttempts" name="maxAttempts" type="number" inputMode="numeric" min={1} max={10} defaultValue={defaults?.maxAttempts ?? 1} />
+            <Input id="maxAttempts" name="maxAttempts" type="number" inputMode="numeric" min={1} max={10} defaultValue={d?.maxAttempts ?? 1} />
           </FormField>
           <FormField name="questionsPerPage" label="Soal per halaman" hint="Tampilan lembar ujian peserta.">
-            <NativeSelect id="questionsPerPage" name="questionsPerPage" defaultValue={String(defaults?.questionsPerPage ?? 1)}>
+            <NativeSelect id="questionsPerPage" name="questionsPerPage" defaultValue={String(d?.questionsPerPage ?? 1)}>
               {[1, 5, 10, 20].map((n) => (
                 <option key={n} value={n}>
                   {n === 1 ? "1 soal per layar" : `${n} soal per halaman`}
@@ -165,11 +179,30 @@ export function ExamForm({
               ))}
             </NativeSelect>
           </FormField>
-          <FormField name="passingScore" label="Nilai lulus (opsional)" hint="0–100">
-            <Input id="passingScore" name="passingScore" type="number" inputMode="decimal" min={0} max={100} step="any" defaultValue={defaults?.passingScore ?? ""} />
+          <FormField name="scoringMode" label="Mode penilaian" hint={scoringMode === "SKD_CPNS" ? "Skor per subtes & Nilai Ambang Batas sesuai Regulasi SKD." : "Persentase 0–100."}>
+            <NativeSelect id="scoringMode" name="scoringMode" value={scoringMode} onChange={(e) => setScoringMode(e.target.value)}>
+              <option value="STANDARD">Standar (0–100)</option>
+              <option value="SKD_CPNS">SKD CPNS 2026</option>
+            </NativeSelect>
           </FormField>
+          {scoringMode === "SKD_CPNS" && (
+            <FormField name="skdFormasi" label="Formasi (ambang batas)" hint={formasiInfo?.description}>
+              <NativeSelect id="skdFormasi" name="skdFormasi" value={formasi} onChange={(e) => setFormasi(e.target.value)}>
+                {formasiOptions.map((f) => (
+                  <option key={f.key} value={f.key}>
+                    {f.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+          )}
+          {scoringMode !== "SKD_CPNS" && (
+            <FormField name="passingScore" label="Nilai lulus (opsional)" hint="0–100">
+              <Input id="passingScore" name="passingScore" type="number" inputMode="decimal" min={0} max={100} step="any" defaultValue={d?.passingScore ?? ""} />
+            </FormField>
+          )}
           <FormField name="token" label="Token ujian (opsional)" hint="Diumumkan pengawas saat mulai.">
-            <Input id="token" name="token" defaultValue={defaults?.token ?? ""} maxLength={12} autoComplete="off" className="font-mono uppercase" />
+            <Input id="token" name="token" defaultValue={d?.token ?? ""} maxLength={12} autoComplete="off" className="font-mono uppercase" />
           </FormField>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -180,9 +213,15 @@ export function ExamForm({
               <span className="block text-xs text-muted-foreground">Peserta boleh mengerjakan kapan saja sampai waktu tutup (cocok untuk Pertanyaan/latihan).</span>
             </span>
           </label>
-          <Checkbox name="shuffleQuestions" label="Acak urutan soal" defaultChecked={defaults?.shuffleQuestions ?? true} />
-          <Checkbox name="shuffleOptions" label="Acak urutan pilihan" defaultChecked={defaults?.shuffleOptions ?? true} />
-          <Checkbox name="hideScore" label="Sembunyikan nilai dari peserta" hint="Tampilkan nanti setelah esai dikoreksi." defaultChecked={defaults ? !defaults.showScore : isHighStakes(kind)} />
+          <Checkbox
+            name="shuffleQuestions"
+            label="Acak urutan soal"
+            hint={scoringMode === "SKD_CPNS" ? "Mode SKD: diacak hanya di dalam blok TWK/TIU/TKP." : undefined}
+            defaultChecked={d?.shuffleQuestions ?? true}
+          />
+          <Checkbox name="shuffleOptions" label="Acak urutan pilihan" defaultChecked={d?.shuffleOptions ?? true} />
+          <Checkbox name="hideScore" label="Sembunyikan nilai dari peserta" hint="Tampilkan nanti setelah esai dikoreksi." defaultChecked={d?.showScore === undefined ? isHighStakes(kind) : !d.showScore} />
+          <Checkbox name="showReview" label="Tampilkan pembahasan ke peserta" hint="Kunci jawaban, bobot TKP & pembahasan setelah mengumpulkan." defaultChecked={d?.showReview ?? false} />
         </div>
       </Section>
 
@@ -218,30 +257,30 @@ export function ExamForm({
         {/* key: saat membuat baru, preset berganti mengikuti jenis ujian */}
         <div key={editing ? "edit" : `preset-${level}`} className="flex flex-col gap-3">
           <div className="grid gap-2 sm:grid-cols-2">
-            <Checkbox name="requireFullscreen" label="Wajib layar penuh (laptop/PC)" defaultChecked={defaults?.requireFullscreen ?? true} />
-            <Checkbox name="blockCopyPaste" label="Blokir salin, tempel & klik kanan" defaultChecked={defaults?.blockCopyPaste ?? true} />
-            <Checkbox name="lockDevice" label="Kunci ke satu perangkat" hint="Pengawas dapat mereset bila peserta berganti perangkat." defaultChecked={defaults?.lockDevice ?? true} />
+            <Checkbox name="requireFullscreen" label="Wajib layar penuh (laptop/PC)" defaultChecked={d?.requireFullscreen ?? true} />
+            <Checkbox name="blockCopyPaste" label="Blokir salin, tempel & klik kanan" defaultChecked={d?.blockCopyPaste ?? true} />
+            <Checkbox name="lockDevice" label="Kunci ke satu perangkat" hint="Pengawas dapat mereset bila peserta berganti perangkat." defaultChecked={d?.lockDevice ?? true} />
             <Checkbox
               name="requireSeb"
               label="Wajib Safe Exam Browser (tingkat 2)"
               hint="Mengunci laptop/PC/iPad selama ujian. Android tidak didukung."
-              defaultChecked={defaults?.requireSeb ?? level === 2}
+              defaultChecked={d?.requireSeb ?? level === 2}
             />
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <FormField name="maxLeaves" label="Batas pelanggaran (keluar halaman)" hint="Tercapai → dikumpulkan otomatis. Kosong = hanya dicatat.">
-              <Input id="maxLeaves" name="maxLeaves" type="number" inputMode="numeric" min={1} max={50} defaultValue={defaults ? (defaults.maxLeaves ?? "") : 3} />
+              <Input id="maxLeaves" name="maxLeaves" type="number" inputMode="numeric" min={1} max={50} defaultValue={d && "maxLeaves" in d ? (d.maxLeaves ?? "") : 3} />
             </FormField>
             <FormField name="allowedIps" label="Batasi jaringan (opsional)" hint="IP/CIDR dipisah koma, mis. 103.10.20.0/24">
-              <Input id="allowedIps" name="allowedIps" defaultValue={defaults?.allowedIps ?? ""} maxLength={2000} className="font-mono" />
+              <Input id="allowedIps" name="allowedIps" defaultValue={d?.allowedIps ?? ""} maxLength={2000} className="font-mono" />
             </FormField>
           </div>
           <FormField name="sebConfigKeys" label="Config Key SEB khusus ujian ini (opsional)" hint="Kosong = memakai SEB_CONFIG_KEYS dari server. Satu per baris.">
-            <Textarea id="sebConfigKeys" name="sebConfigKeys" defaultValue={defaults?.sebConfigKeys ?? ""} rows={2} className="font-mono text-xs" spellCheck={false} />
+            <Textarea id="sebConfigKeys" name="sebConfigKeys" defaultValue={d?.sebConfigKeys ?? ""} rows={2} className="font-mono text-xs" spellCheck={false} />
           </FormField>
         </div>
         <FormField name="rules" label="Tata tertib tambahan (opsional)" hint="Satu aturan per baris, maks. 20 — tampil bersama aturan otomatis.">
-          <Textarea id="rules" name="rules" defaultValue={defaults?.rules ?? ""} rows={3} maxLength={5000} placeholder={"Dilarang bekerja sama.\nKamera Zoom wajib menyala."} />
+          <Textarea id="rules" name="rules" defaultValue={d?.rules ?? ""} rows={3} maxLength={5000} placeholder={"Dilarang bekerja sama.\nKamera Zoom wajib menyala."} />
         </FormField>
       </Section>
     </ActionForm>

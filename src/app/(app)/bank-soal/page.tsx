@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { Check, FileUp, Layers, Pencil, Plus } from "lucide-react"
+import { Check, FileUp, Layers, Pencil, Plus, Sparkles } from "lucide-react"
 import type { Prisma, QuestionType } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/auth/dal"
@@ -10,6 +10,9 @@ import { listManagedSubjects } from "@/lib/data/access"
 import { DIFFICULTY_LABEL, QUESTION_TYPE_LABEL, QUESTION_TYPE_SHORT, SUBJECT_TYPE_LABEL } from "@/lib/labels"
 import { QUESTION_TYPES } from "@/lib/exam/question-input"
 import { cn } from "@/lib/utils"
+import { parseSubtes, SKD_SUBTES } from "@/lib/exam/skd"
+import { sanitizeOptions, sanitizeRichText } from "@/lib/exam/svg"
+import { RichContent } from "@/components/question/rich-content"
 import { EmptyState, PageHeader, Pagination, parsePage, SearchForm, str } from "@/components/shell/page-parts"
 import { FormDialog } from "@/components/forms/form-dialog"
 import { NativeSelect } from "@/components/forms/native-select"
@@ -23,13 +26,15 @@ export const metadata: Metadata = { title: "Bank Soal" }
 
 const PAGE_SIZE = 20
 type Option = { id: string; text: string }
-type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[] } | null
+type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[]; scores?: Record<string, number> } | null
 const TYPE_TINT: Record<QuestionType, string> = {
   MULTIPLE_CHOICE: "bg-tint-violet text-tint-violet-fg",
   TRUE_FALSE: "bg-tint-sky text-tint-sky-fg",
   SHORT_ANSWER: "bg-tint-green text-tint-green-fg",
   ESSAY: "bg-tint-orange text-tint-orange-fg",
+  PG_TKP: "bg-tint-green text-tint-green-fg",
 }
+const SUBTES_TINT: Record<string, string> = { TWK: "bg-tint-sky text-tint-sky-fg", TIU: "bg-tint-violet text-tint-violet-fg", TKP: "bg-tint-green text-tint-green-fg" }
 
 export default async function QuestionBankPage({ searchParams }: PageProps<"/bank-soal">) {
   const user = await requireRole(...STAFF)
@@ -51,18 +56,21 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
   const topic = str(sp.topic)
   const type = QUESTION_TYPES.find((t) => t === str(sp.type))
   const difficulty = [1, 2, 3].find((d) => String(d) === str(sp.difficulty))
+  const subtes = parseSubtes(str(sp.subtes))
   const page = parsePage(sp.page)
   const where: Prisma.QuestionWhereInput = {
     subjectId: subject.id,
     ...(topic ? { topic } : {}),
     ...(type ? { type } : {}),
     ...(difficulty ? { difficulty } : {}),
+    ...(subtes ? { subtes } : {}),
     ...(q ? { prompt: { contains: q, mode: "insensitive" } } : {}),
   }
 
-  const [topics, byType, total, items] = await Promise.all([
+  const [topics, byType, bySubtes, total, items] = await Promise.all([
     db.question.groupBy({ by: ["topic"], where: { subjectId: subject.id, topic: { not: null } }, _count: true, orderBy: { topic: "asc" } }),
     db.question.groupBy({ by: ["type"], where: { subjectId: subject.id }, _count: true }),
+    db.question.groupBy({ by: ["subtes"], where: { subjectId: subject.id, subtes: { not: null } }, _count: true }),
     db.question.count({ where }),
     db.question.findMany({
       where,
@@ -72,16 +80,21 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
       include: { createdBy: { select: { name: true } } },
     }),
   ])
-  const params = { subject: subject.id, q, topic, type, difficulty: difficulty ? String(difficulty) : undefined }
+  const params = { subject: subject.id, q, topic, type, difficulty: difficulty ? String(difficulty) : undefined, subtes: subtes ?? undefined }
   const bankTotal = byType.reduce((s, t) => s + t._count, 0)
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Bank Soal"
-        description="Kumpulan soal per mata uji — dipakai ulang untuk kuis, UTS, UAS, dan tes umum. Soal disalin saat dimasukkan ke ujian."
+        description="Kumpulan soal per mata uji — termasuk soal SKD CPNS (TWK, TIU, TKP). Soal disalin saat dimasukkan ke ujian."
         actions={
           <>
+            {features.includes("bank-soal.ai") && (
+              <Link href={`/bank-soal/ai?subject=${subject.id}`} className={buttonVariants({ variant: "outline", className: "rounded-xl" })}>
+                <Sparkles aria-hidden /> AI Generator
+              </Link>
+            )}
             {features.includes("bank-soal.impor") && (
               <Link href={`/bank-soal/impor?subject=${subject.id}`} className={buttonVariants({ variant: "outline", className: "rounded-xl" })}>
                 <FileUp aria-hidden /> Impor Word/Excel
@@ -134,6 +147,11 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
               {QUESTION_TYPE_SHORT[t.type]} {t._count}
             </span>
           ))}
+          {bySubtes.map((t) => (
+            <span key={t.subtes} className={cn("rounded-full px-3 py-1.5 text-xs font-bold ring-1 ring-current/20", SUBTES_TINT[t.subtes!])}>
+              {t.subtes} {t._count}
+            </span>
+          ))}
         </div>
       </div>
 
@@ -144,6 +162,14 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
           {QUESTION_TYPES.map((t) => (
             <option key={t} value={t}>
               {QUESTION_TYPE_LABEL[t]}
+            </option>
+          ))}
+        </NativeSelect>
+        <NativeSelect name="subtes" defaultValue={subtes ?? ""} aria-label="Subtes" className="sm:w-32">
+          <option value="">Semua subtes</option>
+          {SKD_SUBTES.map((s) => (
+            <option key={s} value={s}>
+              {s}
             </option>
           ))}
         </NativeSelect>
@@ -168,7 +194,7 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
       {items.length === 0 ? (
         <EmptyState
           title={bankTotal === 0 ? "Bank soal masih kosong" : "Tidak ada soal yang cocok"}
-          description="Tambah satu per satu, buat banyak soal sekaligus, atau impor dari Word/Excel memakai templat SmartTest."
+          description="Tambah satu per satu, buat banyak soal sekaligus, atau impor dari Word/Excel memakai templat SmartCAT."
           action={
             features.includes("bank-soal.impor") && (
               <Link href={`/bank-soal/impor?subject=${subject.id}`} className={buttonVariants({ size: "sm" })}>
@@ -185,7 +211,7 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
           </div>
           <form id="bank-items" className="flex flex-col gap-3">
             {items.map((item, i) => {
-              const options = (item.options as Option[] | null) ?? []
+              const options = sanitizeOptions(item.options as Option[] | null) ?? []
               const key = item.answerKey as AnswerKey
               const no = (page - 1) * PAGE_SIZE + i + 1
               return (
@@ -193,6 +219,7 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
                   <input type="checkbox" name="ids" value={item.id} className="mt-1 size-4 shrink-0 accent-primary" aria-label={`Pilih soal ${no}`} />
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {item.subtes && <span className={cn("rounded-full px-2.5 py-0.5 font-bold", SUBTES_TINT[item.subtes])}>{item.subtes}</span>}
                       <span className={cn("rounded-full px-2.5 py-0.5 font-semibold", TYPE_TINT[item.type])}>{QUESTION_TYPE_LABEL[item.type]}</span>
                       <span className="text-muted-foreground">
                         {item.points} poin · {DIFFICULTY_LABEL[item.difficulty]}
@@ -200,17 +227,33 @@ export default async function QuestionBankPage({ searchParams }: PageProps<"/ban
                       {item.topic && <Badge variant="outline">{item.topic}</Badge>}
                       <span className="ml-auto text-muted-foreground">#{no}</span>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap">{item.prompt}</p>
-                    {item.type === "MULTIPLE_CHOICE" && (
+                    <RichContent text={sanitizeRichText(item.prompt)} className="text-sm" />
+                    {(item.type === "MULTIPLE_CHOICE" || item.type === "PG_TKP") && (
                       <ul className="grid gap-1 text-sm sm:grid-cols-2">
-                        {options.map((o, j) => (
-                          <li key={o.id} className={cn("flex gap-2 rounded-lg px-2 py-1", o.id === key?.optionId ? "bg-tint-green font-medium text-tint-green-fg" : "bg-muted/60")}>
-                            <span className="font-semibold">{String.fromCharCode(65 + j)}.</span>
-                            <span className="min-w-0 flex-1">{o.text}</span>
-                            {o.id === key?.optionId && <Check className="size-4 shrink-0" aria-label="Jawaban benar" />}
-                          </li>
-                        ))}
+                        {options.map((o, j) => {
+                          const weight = item.type === "PG_TKP" ? key?.scores?.[o.id] : undefined
+                          const best = item.type === "PG_TKP" ? weight === 5 : o.id === key?.optionId
+                          return (
+                            <li key={o.id} className={cn("flex gap-2 rounded-lg px-2 py-1", best ? "bg-tint-green font-medium text-tint-green-fg" : "bg-muted/60")}>
+                              <span className="font-semibold">{String.fromCharCode(65 + j)}.</span>
+                              <RichContent text={o.text} className="min-w-0 flex-1" />
+                              {weight !== undefined ? (
+                                <span className="shrink-0 font-bold tabular-nums" aria-label={`Bobot ${weight}`}>
+                                  {weight}
+                                </span>
+                              ) : (
+                                best && <Check className="size-4 shrink-0" aria-label="Jawaban benar" />
+                              )}
+                            </li>
+                          )
+                        })}
                       </ul>
+                    )}
+                    {item.pembahasan && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-muted-foreground">Pembahasan</summary>
+                        <RichContent text={sanitizeRichText(item.pembahasan)} className="mt-1 rounded-lg bg-muted/50 p-2" />
+                      </details>
                     )}
                     {item.type === "TRUE_FALSE" && <p className="text-sm text-tint-green-fg">Kunci: {key?.value ? "Benar" : "Salah"}</p>}
                     {item.type === "SHORT_ANSWER" && <p className="text-sm text-tint-green-fg">Diterima: {key?.accepted?.join(" / ")}</p>}

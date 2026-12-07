@@ -56,7 +56,7 @@ function AccountsResult({ result, roleLabels, again, againLabel }: { result: Acc
     const esc = (v: string) => `"${v.replace(/"/g, '""')}"`
     const csv = ["Nama,Email,Username,Role,Password Sementara", ...result.accounts.map((a) => [a.name, a.email, a.username ?? "", roleLabels[a.role] ?? a.role, a.password].map(esc).join(","))].join("\r\n")
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }))
-    const link = Object.assign(document.createElement("a"), { href: url, download: "akun-smarttest.csv" })
+    const link = Object.assign(document.createElement("a"), { href: url, download: "akun-smartcat.csv" })
     link.click()
     URL.revokeObjectURL(url)
   }

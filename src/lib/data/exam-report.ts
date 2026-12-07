@@ -1,6 +1,7 @@
 import "server-only"
 import { db } from "@/lib/db"
 import { attemptDeadline, isPastDeadline } from "@/lib/exam/attempt"
+import { isSkdResult } from "@/lib/exam/skd"
 import { round2 } from "@/lib/exam/grading"
 
 /**
@@ -29,7 +30,7 @@ export const DISTRIBUTION_BUCKETS = ["0–9", "10–19", "20–29", "30–39", "
  * Rekap ujian: status tiap peserta (untuk pengawasan langsung), statistik
  * nilai, sebaran nilai, dan analisis butir soal.
  */
-export async function loadExamReport(exam: { id: string; openToAll: boolean; durationMinutes: number; timed: boolean; endAt: Date | null; passingScore: number | null }) {
+export async function loadExamReport(exam: { id: string; openToAll: boolean; durationMinutes: number; timed: boolean; endAt: Date | null; passingScore: number | null; scoringMode?: string }) {
   const [participants, attempts, questions] = await Promise.all([
     examParticipants(exam),
     db.attempt.findMany({
@@ -51,6 +52,7 @@ export async function loadExamReport(exam: { id: string; openToAll: boolean; dur
         isLate: true,
         questionScores: true,
         answers: true,
+        skdResult: true,
       },
     }),
     db.examQuestion.findMany({ where: { examId: exam.id }, orderBy: [{ order: "asc" }, { id: "asc" }], select: { id: true, type: true, prompt: true, points: true } }),
@@ -68,6 +70,9 @@ export async function loadExamReport(exam: { id: string; openToAll: boolean; dur
     const finals = mine.filter((a) => a.status !== "IN_PROGRESS")
     const graded = finals.filter((a) => a.score !== null)
     const best = graded.length ? Math.max(...graded.map((a) => a.score as number)) : null
+    // SKD: rekap subtes dari percobaan bernilai terbaik (score = total/maks × 100).
+    const bestAttempt = graded.find((a) => a.score === best)
+    const skd = exam.scoringMode === "SKD_CPNS" && bestAttempt && isSkdResult(bestAttempt.skdResult) ? bestAttempt.skdResult : null
     const answered = running ? Object.values((running.answers as Record<string, string> | null) ?? {}).filter((v) => String(v).trim()).length : 0
     return {
       user,
@@ -78,7 +83,8 @@ export async function loadExamReport(exam: { id: string; openToAll: boolean; dur
       attempts: finals.length,
       best,
       leaveCount: Math.max(0, ...mine.map((a) => a.leaveCount)),
-      passed: best !== null && exam.passingScore !== null ? best >= exam.passingScore : null,
+      skd,
+      passed: skd ? skd.passed : best !== null && exam.passingScore !== null ? best >= exam.passingScore : null,
     }
   })
 

@@ -6,7 +6,7 @@ import { PrismaPg } from "@prisma/adapter-pg"
 import { PrismaClient, type Role } from "../src/generated/prisma/client"
 
 /**
- * Data contoh SmartTest. Aman dijalankan ulang (tidak menimpa data yang ada).
+ * Data contoh SmartCAT. Aman dijalankan ulang (tidak menimpa data yang ada).
  * Password akun demo dibuat acak, ditampilkan sekali, dan disimpan ke
  * .akun-demo.txt (diabaikan git).
  */
@@ -38,15 +38,15 @@ async function main() {
     return
   }
 
-  await user({ email: "superadmin@smarttest.local", username: "superadmin", name: "Super Admin", role: "SUPER_ADMIN" })
-  await user({ email: "admin@smarttest.local", username: "admin", name: "Admin Akademik", role: "ADMIN" })
-  const d1 = await user({ email: "rina@smarttest.local", username: "dosen.rina", name: "Dr. Rina Kartika", role: "DOSEN" })
-  const d2 = await user({ email: "budi@smarttest.local", username: "dosen.budi", name: "Budi Hartono, M.Kom.", role: "DOSEN" })
+  await user({ email: "superadmin@smartcat.local", username: "superadmin", name: "Super Admin", role: "SUPER_ADMIN" })
+  await user({ email: "admin@smartcat.local", username: "admin", name: "Admin Akademik", role: "ADMIN" })
+  const d1 = await user({ email: "rina@smartcat.local", username: "dosen.rina", name: "Dr. Rina Kartika", role: "DOSEN" })
+  const d2 = await user({ email: "budi@smartcat.local", username: "dosen.budi", name: "Budi Hartono, M.Kom.", role: "DOSEN" })
   const names = ["Andi Pratama", "Bunga Lestari", "Citra Maharani", "Dimas Saputra", "Eka Wulandari", "Fajar Nugroho", "Gita Permata", "Hadi Kurniawan"]
   const students = []
   for (const [i, name] of names.entries()) {
     const nim = `24010${String(i + 1).padStart(2, "0")}`
-    students.push(await user({ email: `${nim}@mhs.smarttest.local`, username: nim, name, role: "PESERTA" }))
+    students.push(await user({ email: `${nim}@mhs.smartcat.local`, username: nim, name, role: "PESERTA" }))
   }
 
   const ifa = await db.group.create({ data: { name: "IF-1A", description: "Informatika angkatan 2024 kelas A", members: { create: students.slice(0, 4).map((s) => ({ userId: s.id })) } } })
@@ -141,7 +141,7 @@ async function main() {
   })
 
   if (created.length) {
-    const text = ["Akun demo SmartTest (login dengan username/NIM atau email):", "ROLE        LOGIN                        PASSWORD", ...created].join("\n")
+    const text = ["Akun demo SmartCAT (login dengan username/NIM atau email):", "ROLE        LOGIN                        PASSWORD", ...created].join("\n")
     writeFileSync(".akun-demo.txt", text + "\n")
     console.log(text)
     console.log("\nDisimpan juga ke .akun-demo.txt (diabaikan git).")

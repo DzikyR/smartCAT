@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { FileUp, Pencil, Power, UserPlus, UsersRound } from "lucide-react"
+import { Check, FileUp, Pencil, Power, ShieldQuestion, Ticket, UserPlus, UsersRound, X } from "lucide-react"
 import type { Role } from "@/generated/prisma/client"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/auth/dal"
@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { assignableRoles, createUser, generateAccounts, importUsers, resetPassword, setUserActive, updateUser } from "./actions"
+import { approveUsers, assignableRoles, createUser, generateAccounts, importUsers, rejectUser, resetPassword, setUserActive, updateUser } from "./actions"
+import { getAuthSettings } from "@/lib/site/config"
 import { GenerateAccountsForm, ImportUsersForm, ResetPasswordButton } from "./client"
 import { UsersBulkBar } from "./bulk-users"
 
@@ -46,17 +47,32 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/peng
   const allowed = await assignableRoles(actor)
 
   const where = userWhere(tab.role, q)
-  const [total, users, groups, counts] = await Promise.all([
+  const [total, users, groups, counts, pending, authSettings] = await Promise.all([
     db.user.count({ where }),
     db.user.findMany({
       where,
       orderBy: [{ role: "asc" }, { name: "asc" }],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
-      select: { id: true, name: true, email: true, username: true, role: true, isActive: true, lastLoginAt: true, memberships: { where: { status: "ACTIVE" }, select: { group: { select: { name: true } } } } },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        username: true,
+        role: true,
+        isActive: true,
+        lastLoginAt: true,
+        approvedAt: true,
+        accessUntil: true,
+        coupon: { select: { code: true } },
+        memberships: { where: { status: "ACTIVE" }, select: { group: { select: { name: true } } } },
+      },
     }),
     db.group.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.user.groupBy({ by: ["role"], _count: true }),
+    // Login Mode 1: peserta daftar mandiri/Google yang menunggu verifikasi.
+    db.user.findMany({ where: { role: "PESERTA", approvedAt: null, isActive: true }, orderBy: { createdAt: "asc" }, take: 100, select: { id: true, name: true, email: true, googleId: true, createdAt: true } }),
+    getAuthSettings(),
   ])
   const countOf = (role?: Role) => (role ? (counts.find((c) => c.role === role)?._count ?? 0) : counts.reduce((s, c) => s + c._count, 0))
   const params = { role: tab.key, q }
@@ -152,6 +168,38 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/peng
         }
       />
 
+      {pending.length > 0 && (
+        <Card className="gap-0 py-0 ring-2 ring-amber-400/60">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-amber-500/10 px-5 py-3">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <ShieldQuestion className="size-4 text-amber-600" aria-hidden /> Menunggu verifikasi ({pending.length})
+              {!authSettings.requireApproval && <span className="text-xs font-normal text-muted-foreground">· verifikasi sedang tidak diwajibkan, akun ini sudah bisa login</span>}
+            </p>
+            <ActionButton action={approveUsers.bind(null, pending.map((p) => p.id))} size="sm" className="rounded-lg">
+              <Check aria-hidden /> Setujui semua
+            </ActionButton>
+          </div>
+          <ul className="divide-y">
+            {pending.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{p.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {p.email} · {p.googleId ? "Google" : "Daftar mandiri"} · {formatDateTime(p.createdAt)}
+                  </span>
+                </span>
+                <ActionButton action={approveUsers.bind(null, [p.id])} size="sm" variant="secondary" className="rounded-lg">
+                  <Check aria-hidden /> Setujui
+                </ActionButton>
+                <ActionButton action={rejectUser.bind(null, p.id)} size="sm" variant="ghost" className="rounded-lg text-destructive">
+                  <X aria-hidden /> Tolak
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <UrlTabs
           label="Filter role"
@@ -224,6 +272,16 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/peng
                         {!u.isActive && (
                           <Badge variant="outline" className="ml-1">
                             Nonaktif
+                          </Badge>
+                        )}
+                        {u.isActive && u.role === "PESERTA" && !u.approvedAt && (
+                          <Badge variant="outline" className="ml-1 border-amber-500 text-amber-700 dark:text-amber-300">
+                            Menunggu verifikasi
+                          </Badge>
+                        )}
+                        {u.coupon && (
+                          <Badge variant="secondary" className="ml-1 gap-1 font-mono" title={u.accessUntil ? `Akses sampai ${formatDateTime(u.accessUntil)}` : undefined}>
+                            <Ticket className="size-3" aria-hidden /> {u.coupon.code}
                           </Badge>
                         )}
                       </td>

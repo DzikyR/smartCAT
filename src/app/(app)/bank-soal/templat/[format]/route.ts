@@ -4,8 +4,8 @@ import { FEATURE_DISABLED } from "@/lib/features/registry"
 import { buildExcelTemplate, buildWordTemplate } from "@/lib/exam/office"
 
 const FILES = {
-  excel: { build: buildExcelTemplate, name: "templat-soal-smarttest.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
-  word: { build: buildWordTemplate, name: "templat-soal-smarttest.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+  excel: { build: buildExcelTemplate, name: "templat-soal-smartcat.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+  word: { build: buildWordTemplate, name: "templat-soal-smartcat.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
 } as const
 
 /** Unduh templat soal (Excel/Word) untuk impor. */

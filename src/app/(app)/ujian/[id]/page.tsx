@@ -11,6 +11,7 @@ import { attemptDeadline } from "@/lib/exam/attempt"
 import { applyLayout, type ExamLayout } from "@/lib/exam/layout"
 import { checkExamEnvironment, deviceState, OTHER_DEVICE } from "@/lib/exam/guard"
 import { examRules } from "@/lib/exam/rules"
+import { isSkdResult } from "@/lib/exam/skd"
 import type { QuizAnswers } from "@/lib/exam/grading"
 import { ExamRulesList } from "@/components/exam/exam-rules"
 import { ActionForm, FormField } from "@/components/forms/action-form"
@@ -59,7 +60,7 @@ export default async function TakeExamPage({ params }: PageProps<"/ujian/[id]">)
         title={exam.title}
         kindLabel={kindLabel}
         participant={profile ?? { name: user.name, username: null }}
-        questions={questions.map((q) => ({ ...q, options: q.options as { id: string; text: string }[] | null }))}
+        questions={questions.map((q) => ({ ...q, options: q.options }))}
         perPage={exam.questionsPerPage}
         initialAnswers={(running.answers as QuizAnswers | null) ?? {}}
         initialFlagged={Array.isArray(running.flagged) ? (running.flagged as string[]) : []}
@@ -214,10 +215,23 @@ export default async function TakeExamPage({ params }: PageProps<"/ujian/[id]">)
                   </Badge>
                 )}
               </span>
-              {exam.showScore && a.score !== null ? (
+              {exam.showScore && a.score !== null && exam.scoringMode === "SKD_CPNS" && isSkdResult(a.skdResult) ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge className="text-sm tabular-nums">SKD {a.skdResult.total}</Badge>
+                  <Badge variant={a.skdResult.passed ? "secondary" : "destructive"}>{a.skdResult.passed ? "Lulus Nilai Ambang Batas" : "Belum lulus NAB"}</Badge>
+                  <Link href={`/hasil/${a.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "rounded-lg" })}>
+                    <FileQuestion aria-hidden /> Rincian{exam.showReview ? " & pembahasan" : ""}
+                  </Link>
+                </span>
+              ) : exam.showScore && a.score !== null ? (
                 <span className="flex items-center gap-2">
                   <Badge className="text-sm tabular-nums">{a.score}</Badge>
                   {exam.passingScore !== null && <Badge variant={a.score >= exam.passingScore ? "secondary" : "destructive"}>{a.score >= exam.passingScore ? "Lulus" : "Belum lulus"}</Badge>}
+                  {exam.showReview && (
+                    <Link href={`/hasil/${a.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "rounded-lg" })}>
+                      <FileQuestion aria-hidden /> Pembahasan
+                    </Link>
+                  )}
                 </span>
               ) : (
                 <Badge variant="outline">{a.status === "SUBMITTED" && exam.showScore ? "Menunggu koreksi esai" : "Nilai belum diumumkan"}</Badge>

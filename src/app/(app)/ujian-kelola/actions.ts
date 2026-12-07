@@ -21,6 +21,8 @@ import { MAX_QUESTIONS_PER_TASK, parseQuestionForm } from "@/lib/exam/question-i
 import { parseConfigKeys, parseIpList } from "@/lib/exam/security"
 import { customRulesError } from "@/lib/exam/rules"
 import { quizPercent, round2 } from "@/lib/exam/grading"
+import { parseSubtes, SKD_POINTS_PER_QUESTION, SKD_SUBTES, totalQuestionsOf } from "@/lib/exam/skd"
+import { getSkdRegulation } from "@/lib/exam/regulation"
 
 const DENIED = "Ujian tidak ditemukan atau di luar kewenangan Anda."
 const KINDS = ["KUIS", "UTS", "UAS", "TRYOUT", "LATIHAN", "LAINNYA"] as const
@@ -60,6 +62,15 @@ const examSchema = z
     shuffleQuestions: checkbox,
     shuffleOptions: checkbox,
     hideScore: checkbox,
+    /** Pembahasan (kunci TWK/TIU & bobot TKP) boleh dilihat peserta setelah mengumpulkan */
+    showReview: checkbox,
+    scoringMode: z.enum(["STANDARD", "SKD_CPNS"]).default("STANDARD"),
+    skdFormasi: z
+      .string()
+      .trim()
+      .max(40)
+      .optional()
+      .transform((v) => v || null),
     openToAll: checkbox,
     requireFullscreen: checkbox,
     blockCopyPaste: checkbox,
@@ -88,6 +99,11 @@ async function parseExam(user: CurrentUser, formData: FormData, examId?: string)
   if (!parsed.success) return { error: zodFail(parsed.error) }
   const { hideScore, untimed, ...v } = parsed.data
   if (!(await canManageSubject(user, v.subjectId))) return { error: fail("Mata uji tidak valid.", { subjectId: "Pilih mata uji yang Anda kelola" }) }
+  // Formasi SKD harus terdaftar di Regulasi SKD; ujian non-SKD tidak menyimpan formasi.
+  if (v.scoringMode !== "SKD_CPNS") v.skdFormasi = null
+  else if (v.skdFormasi && !(await getSkdRegulation()).formasi.some((f) => f.key === v.skdFormasi)) {
+    return { error: fail("Formasi tidak valid.", { skdFormasi: "Pilih formasi dari Regulasi SKD" }) }
+  }
   // Kategori menentukan perilaku dasar (kind) — nilai kind dari klien tidak dipercaya bila kategori dipilih.
   if (v.categoryId) {
     const category = await db.examCategory.findFirst({ where: { id: v.categoryId, OR: [{ isActive: true }, ...(examId ? [{ exams: { some: { id: examId } } }] : [])] }, select: { kind: true } })
@@ -198,6 +214,9 @@ export async function duplicateExam(examId: string): Promise<ActionResult<{ href
     shuffleQuestions: exam.shuffleQuestions,
     shuffleOptions: exam.shuffleOptions,
     showScore: exam.showScore,
+    showReview: exam.showReview,
+    scoringMode: exam.scoringMode,
+    skdFormasi: exam.skdFormasi,
     openToAll: exam.openToAll,
     token: exam.token,
     rules: exam.rules,
@@ -225,6 +244,8 @@ export async function duplicateExam(examId: string): Promise<ActionResult<{ href
           points: q.points,
           order: q.order,
           sourceId: q.sourceId,
+          subtes: q.subtes,
+          pembahasan: q.pembahasan,
         })),
       },
     },
@@ -265,13 +286,15 @@ export async function addFromBank(examId: string, _prev: ActionResult, formData:
     const topic = String(formData.get("topic") ?? "").trim()
     const difficulty = Number(formData.get("difficulty") ?? 0)
     const type = String(formData.get("type") ?? "")
+    const subtes = parseSubtes(formData.get("subtes"))
     const pool = (
       await db.question.findMany({
         where: {
           subjectId: exam.subjectId,
           ...(topic ? { topic } : {}),
           ...([1, 2, 3].includes(difficulty) ? { difficulty } : {}),
-          ...(["MULTIPLE_CHOICE", "TRUE_FALSE", "SHORT_ANSWER", "ESSAY"].includes(type) ? { type: type as Prisma.QuestionWhereInput["type"] & string } : {}),
+          ...(subtes ? { subtes } : {}),
+          ...(["MULTIPLE_CHOICE", "TRUE_FALSE", "SHORT_ANSWER", "ESSAY", "PG_TKP"].includes(type) ? { type: type as Prisma.QuestionWhereInput["type"] & string } : {}),
         },
         select: { id: true },
       })
@@ -295,6 +318,42 @@ export async function addFromBank(examId: string, _prev: ActionResult, formData:
   return ok(`${fresh.length} soal ditambahkan dari bank${items.length > fresh.length ? ` (${items.length - fresh.length} sudah ada)` : ""}.`)
 }
 
+/**
+ * Preset SKD CPNS 2026: isi ujian dengan 110 soal acak dari bank sesuai komposisi
+ * (TWK 30 · TIU 35 · TKP 45), berurutan per blok subtes. Ujian harus belum berisi soal.
+ */
+export async function fillSkdFromBank(examId: string): Promise<ActionResult> {
+  const user = await requireRole(...STAFF)
+  const { exam, error } = await editableExam(user, examId)
+  if (error) return error
+  if (exam._count.questions > 0) return fail("Kosongkan soal ujian terlebih dahulu: komposisi SKD diisi dari awal (TWK → TIU → TKP).")
+  const { composition } = await getSkdRegulation()
+  const picked: Awaited<ReturnType<typeof db.question.findMany>> = []
+  for (const subtes of SKD_SUBTES) {
+    const need = composition[subtes]
+    const pool = await db.question.findMany({
+      where: { subjectId: exam.subjectId, subtes, type: subtes === "TKP" ? "PG_TKP" : "MULTIPLE_CHOICE" },
+    })
+    if (pool.length < need) return fail(`Bank soal ${subtes} hanya berisi ${pool.length} soal (butuh ${need}). Tambahkan soal atau impor/generate dengan AI.`)
+    picked.push(
+      ...pool
+        .map((q) => ({ q, r: Math.random() }))
+        .sort((a, b) => a.r - b.r)
+        .slice(0, need)
+        .map((x) => x.q)
+    )
+  }
+  const err = await appendExamQuestions(
+    examId,
+    picked.map((q) => ({ ...q, points: SKD_POINTS_PER_QUESTION, sourceId: q.id }))
+  )
+  if (err) return err
+  if (exam.scoringMode !== "SKD_CPNS") await db.exam.update({ where: { id: examId }, data: { scoringMode: "SKD_CPNS" } })
+  await audit("EXAM_SKD_FILLED", { userId: user.id, entity: "Exam", entityId: examId, metadata: { count: picked.length } })
+  refresh()
+  return ok(`${picked.length} soal SKD ditambahkan (TWK ${composition.TWK} · TIU ${composition.TIU} · TKP ${composition.TKP}; total ${totalQuestionsOf(composition)}).`)
+}
+
 export async function updateExamQuestion(questionId: string, _prev: ActionResult, formData: FormData) {
   const user = await requireRole(...STAFF)
   const q = await db.examQuestion.findUnique({ where: { id: questionId }, select: { examId: true } })
@@ -305,7 +364,16 @@ export async function updateExamQuestion(questionId: string, _prev: ActionResult
   if (error) return error
   await db.examQuestion.update({
     where: { id: questionId },
-    data: { type: data.type, prompt: data.prompt, points: data.points, order: data.order, options: data.options ?? Prisma.DbNull, answerKey: data.answerKey ?? Prisma.DbNull },
+    data: {
+      type: data.type,
+      prompt: data.prompt,
+      points: data.points,
+      order: data.order,
+      options: data.options ?? Prisma.DbNull,
+      answerKey: data.answerKey ?? Prisma.DbNull,
+      subtes: data.subtes,
+      pembahasan: data.pembahasan,
+    },
   })
   invalidateExamQuestions(q.examId)
   refresh()

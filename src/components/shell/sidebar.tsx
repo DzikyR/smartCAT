@@ -1,8 +1,10 @@
 "use client"
 
+import { useTransition } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { FileSpreadsheet, ShieldCheck } from "lucide-react"
+import { FileSpreadsheet, Loader2, LogOut, ShieldCheck } from "lucide-react"
+import { logoutAction } from "@/lib/auth/actions"
 import { cn } from "@/lib/utils"
 import type { Role } from "@/lib/auth/roles"
 import type { FeatureKey } from "@/lib/features/registry"
@@ -39,7 +41,24 @@ export function SidebarNav({ role, features, labels, onNavigate }: { role: Role;
           })}
         </div>
       ))}
+      <LogoutButton />
     </nav>
+  )
+}
+
+/** Tombol keluar selalu terlihat di sidebar & menu ponsel (tidak hanya di dropdown akun). */
+export function LogoutButton({ className }: { className?: string }) {
+  const [pending, start] = useTransition()
+  return (
+    <button
+      type="button"
+      onClick={() => start(() => logoutAction())}
+      disabled={pending}
+      className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-60", className)}
+    >
+      {pending ? <Loader2 className="size-[18px] shrink-0 animate-spin" aria-hidden /> : <LogOut className="size-[18px] shrink-0" aria-hidden />}
+      Keluar
+    </button>
   )
 }
 

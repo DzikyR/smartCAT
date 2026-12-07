@@ -14,7 +14,7 @@ let transporter: Transporter | null = null
  * Tanpa konfigurasi: email tidak terkirim dan hanya dicatat di log server.
  */
 export async function sendMail(mail: Mail) {
-  const from = process.env.SMTP_FROM || "SmartTest <no-reply@localhost>"
+  const from = process.env.SMTP_FROM || "SmartCAT <no-reply@localhost>"
 
   if (process.env.MAIL_TRANSPORT === "file") {
     const dir = path.join(process.cwd(), ".mail-outbox")

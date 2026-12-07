@@ -24,7 +24,7 @@ function sheet(wb: ExcelJS.Workbook, name: string, title: string, cls: ClassInfo
 /** Rekap seluruh pekerjaan kelas: satu kolom per Tugas/ujian + Rata-Rata Tugas + Rata-rata semua. */
 export async function gradebookWorkbook(cls: ClassInfo, book: Gradebook) {
   const wb = new ExcelJS.Workbook()
-  wb.creator = "SmartTest"
+  wb.creator = "SmartCAT"
   const ws = sheet(wb, "Rekap Nilai", `Rekap Nilai — ${cls.name}`, cls, ["No", "NIM/Username", "Nama", ...book.works.map((w) => `${w.title} (${w.label})`), "Rata-Rata Tugas", "Rata-rata semua"])
   book.rows.forEach((r, i) => ws.addRow([i + 1, r.user.username ?? r.user.email, r.user.name, ...r.cells.map((c) => c.score ?? (c.state === "pending" ? "perlu dinilai" : "")), r.avgAssignment ?? "", r.avgAll ?? ""]))
   ws.columns.forEach((c, i) => (c.width = i === 0 ? 5 : i === 1 ? 16 : i === 2 ? 30 : 14))
@@ -37,7 +37,7 @@ export async function gradebookWorkbook(cls: ClassInfo, book: Gradebook) {
 export async function workWorkbook(cls: ClassInfo, book: Gradebook) {
   const w = book.works[0]
   const wb = new ExcelJS.Workbook()
-  wb.creator = "SmartTest"
+  wb.creator = "SmartCAT"
   const assignment = w.workType === "ASSIGNMENT"
   const ws = sheet(wb, "Nilai", `${WORK_TYPE_LABEL[w.workType]} · ${w.label} — ${w.title}`, cls, [
     "No",

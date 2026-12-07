@@ -5,7 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * SmartTest — tema "E-Learning dashboard": kanvas lavender keabu-abuan, kartu
+ * SmartCAT — tema "E-Learning dashboard": kanvas lavender keabu-abuan, kartu
  * putih bersudut besar, aksen ungu-indigo, dan warna pastel untuk kartu statistik.
  */
 @theme inline {

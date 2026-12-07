@@ -14,11 +14,27 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { saveBulk } from "../actions"
 
-type Kind = "PG" | "BS" | "Isian" | "Esai"
-type Draft = { type: Kind; prompt: string; options: string[]; correct: number; tf: "Benar" | "Salah"; accepted: string; points: string; topic: string; difficulty: string }
+type Kind = "PG" | "PG_TKP" | "BS" | "Isian" | "Esai"
+type Draft = {
+  type: Kind
+  prompt: string
+  options: string[]
+  correct: number
+  tf: "Benar" | "Salah"
+  accepted: string
+  points: string
+  topic: string
+  difficulty: string
+  /** TWK / TIU / TKP, kosong = soal umum */
+  subtes: string
+  /** PG_TKP: bobot 1–5 per pilihan (urut A–E) */
+  scores: number[]
+  pembahasan: string
+}
 
 const KIND_LABEL: Record<Kind, string> = {
   PG: QUESTION_TYPE_LABEL.MULTIPLE_CHOICE,
+  PG_TKP: QUESTION_TYPE_LABEL.PG_TKP,
   BS: QUESTION_TYPE_LABEL.TRUE_FALSE,
   Isian: QUESTION_TYPE_LABEL.SHORT_ANSWER,
   Esai: QUESTION_TYPE_LABEL.ESSAY,
@@ -26,28 +42,58 @@ const KIND_LABEL: Record<Kind, string> = {
 const PER_PAGE = [1, 5, 10, 20] as const
 const MAX = 200
 
-const blank = (d: Pick<Draft, "type" | "points" | "topic" | "difficulty">, optionCount: number): Draft => ({
+const TKP_DEFAULT = [5, 4, 3, 2, 1]
+
+const blank = (d: Pick<Draft, "type" | "points" | "topic" | "difficulty" | "subtes">, optionCount: number): Draft => ({
   ...d,
   prompt: "",
-  options: Array.from({ length: optionCount }, () => ""),
+  options: Array.from({ length: d.type === "PG_TKP" ? 5 : optionCount }, () => ""),
   correct: 0,
   tf: "Benar",
   accepted: "",
+  scores: [...TKP_DEFAULT],
+  pembahasan: "",
 })
+
+/** Draf lama (sebelum SmartCAT) di localStorage belum punya kolom CPNS. */
+const normalize = (d: Partial<Draft>): Draft => ({ ...(d as Draft), subtes: d.subtes ?? "", scores: d.scores ?? [...TKP_DEFAULT], pembahasan: d.pembahasan ?? "" })
+
+/** Perubahan jenis/subtes saling menyesuaikan: TKP ⇔ PG berbobot dengan 5 pilihan. */
+function retype(d: Draft, patch: Partial<Draft>): Partial<Draft> {
+  const next = { ...d, ...patch }
+  if (patch.subtes === "TKP" || patch.type === "PG_TKP") {
+    return { ...patch, type: "PG_TKP", subtes: "TKP", points: "5", options: Array.from({ length: 5 }, (_, j) => next.options[j] ?? "") }
+  }
+  if (patch.subtes !== undefined && d.type === "PG_TKP") return { ...patch, type: "PG" }
+  if (patch.type !== undefined && d.type === "PG_TKP" && d.subtes === "TKP") return { ...patch, subtes: "" }
+  if (patch.subtes && d.points === "1") return { ...patch, points: "5" }
+  return patch
+}
 
 function toRaw(d: Draft): RawQuestion {
   return {
     type: d.type,
     prompt: d.prompt,
     options: d.options,
-    key: d.type === "PG" ? String.fromCharCode(65 + d.correct) : d.type === "BS" ? d.tf : d.type === "Isian" ? d.accepted : "",
+    key:
+      d.type === "PG"
+        ? String.fromCharCode(65 + d.correct)
+        : d.type === "PG_TKP"
+          ? d.options.map((_, j) => `${String.fromCharCode(65 + j)}:${d.scores[j] ?? ""}`).join("|")
+          : d.type === "BS"
+            ? d.tf
+            : d.type === "Isian"
+              ? d.accepted
+              : "",
     points: d.points,
     topic: d.topic,
     difficulty: d.difficulty,
+    subtes: d.subtes,
+    pembahasan: d.pembahasan,
   }
 }
 
-const isEmpty = (d: Draft) => !d.prompt.trim() && d.options.every((o) => !o.trim()) && !d.accepted.trim()
+const isEmpty = (d: Draft) => !d.prompt.trim() && d.options.every((o) => !o.trim()) && !d.accepted.trim() && !d.pembahasan.trim()
 
 /**
  * Editor soal massal: buat puluhan soal sekaligus, ditampilkan N soal per
@@ -66,13 +112,13 @@ export function BulkEditor({
   initialExam: string | null
 }) {
   const router = useRouter()
-  const storageKey = `smarttest:bulk:${initialSubject}`
+  const storageKey = `smartcat:bulk:${initialSubject}`
   const [subjectId, setSubjectId] = useState(initialSubject)
   const [examId, setExamId] = useState(initialExam ?? "")
-  const [defaults, setDefaults] = useState({ type: "PG" as Kind, points: "1", topic: "", difficulty: "2", optionCount: 4 })
+  const [defaults, setDefaults] = useState({ type: "PG" as Kind, points: "1", topic: "", difficulty: "2", subtes: "", optionCount: 4 })
   const [perPage, setPerPage] = useState<number>(5)
   const [page, setPage] = useState(0)
-  const [drafts, setDrafts] = useState<Draft[]>(() => Array.from({ length: 5 }, () => blank({ type: "PG", points: "1", topic: "", difficulty: "2" }, 4)))
+  const [drafts, setDrafts] = useState<Draft[]>(() => Array.from({ length: 5 }, () => blank({ type: "PG", points: "1", topic: "", difficulty: "2", subtes: "" }, 4)))
   const [serverErrors, setServerErrors] = useState<Record<number, string>>({})
   const [showErrors, setShowErrors] = useState(false)
   const [pending, start] = useTransition()
@@ -81,7 +127,7 @@ export function BulkEditor({
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey)
-      const saved = raw ? (JSON.parse(raw) as Draft[]) : null
+      const saved = raw ? (JSON.parse(raw) as Partial<Draft>[]).map(normalize) : null
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (saved?.length && saved.some((d) => !isEmpty(d))) setDrafts(saved)
     } catch {}
@@ -195,6 +241,26 @@ export function BulkEditor({
           </NativeSelect>
         </div>
         <div className="flex flex-col gap-1.5">
+          <Label htmlFor="b-subtes">Subtes bawaan (SKD)</Label>
+          <NativeSelect
+            id="b-subtes"
+            value={defaults.subtes}
+            onChange={(e) => {
+              const subtes = e.target.value
+              setDefaults((d) => ({
+                ...d,
+                subtes,
+                ...(subtes === "TKP" ? { type: "PG_TKP" as Kind, points: "5" } : subtes ? { type: d.type === "PG_TKP" ? ("PG" as Kind) : d.type, points: "5", optionCount: 5 } : {}),
+              }))
+            }}
+          >
+            <option value="">— Soal umum —</option>
+            <option value="TWK">TWK</option>
+            <option value="TIU">TIU</option>
+            <option value="TKP">TKP (berbobot 1–5)</option>
+          </NativeSelect>
+        </div>
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="b-opt">Jumlah pilihan (PG)</Label>
           <NativeSelect id="b-opt" value={defaults.optionCount} onChange={(e) => setDefaults((d) => ({ ...d, optionCount: Number(e.target.value) }))}>
             {[2, 3, 4, 5, 6].map((n) => (
@@ -262,7 +328,13 @@ export function BulkEditor({
             <li key={i} className={cn("flex flex-col gap-3 rounded-2xl bg-card p-5 ring-1 ring-border/60", err && "ring-2 ring-destructive/60")}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground tabular-nums">{i + 1}</span>
-                <NativeSelect aria-label={`Jenis soal ${i + 1}`} value={d.type} onChange={(e) => update(i, { type: e.target.value as Kind })} className="h-8 w-44">
+                <NativeSelect aria-label={`Subtes soal ${i + 1}`} value={d.subtes} onChange={(e) => update(i, retype(d, { subtes: e.target.value }))} className="h-8 w-24">
+                  <option value="">Umum</option>
+                  <option value="TWK">TWK</option>
+                  <option value="TIU">TIU</option>
+                  <option value="TKP">TKP</option>
+                </NativeSelect>
+                <NativeSelect aria-label={`Jenis soal ${i + 1}`} value={d.type} onChange={(e) => update(i, retype(d, { type: e.target.value as Kind }))} className="h-8 w-44">
                   {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
                     <option key={kind} value={kind}>
                       {KIND_LABEL[kind]}
@@ -289,7 +361,7 @@ export function BulkEditor({
                   </Button>
                 </span>
               </div>
-              <Textarea aria-label={`Pertanyaan ${i + 1}`} placeholder="Tulis pertanyaan…" rows={2} maxLength={5000} value={d.prompt} onChange={(e) => update(i, { prompt: e.target.value })} />
+              <Textarea aria-label={`Pertanyaan ${i + 1}`} placeholder="Tulis pertanyaan… (soal figural: tempel kode <svg viewBox=…>…</svg>)" rows={2} maxLength={40_000} value={d.prompt} onChange={(e) => update(i, { prompt: e.target.value })} />
 
               {d.type === "PG" && (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -320,6 +392,34 @@ export function BulkEditor({
                   )}
                 </div>
               )}
+              {d.type === "PG_TKP" && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {d.options.map((o, j) => (
+                    <label key={j} className={cn("flex items-center gap-2 rounded-xl border p-1.5 pl-2.5", d.scores[j] === 5 && "border-emerald-500 bg-tint-green")}>
+                      <span className="w-4 text-sm font-semibold">{String.fromCharCode(65 + j)}</span>
+                      <Input
+                        aria-label={`Pilihan ${String.fromCharCode(65 + j)} soal ${i + 1}`}
+                        value={o}
+                        maxLength={12_000}
+                        onChange={(e) => update(i, { options: d.options.map((x, m) => (m === j ? e.target.value : x)) })}
+                        className="h-8 border-0 bg-transparent shadow-none focus-visible:ring-0"
+                      />
+                      <NativeSelect
+                        aria-label={`Bobot pilihan ${String.fromCharCode(65 + j)} soal ${i + 1}`}
+                        value={d.scores[j] ?? ""}
+                        onChange={(e) => update(i, { scores: d.options.map((_, m) => (m === j ? Number(e.target.value) : (d.scores[m] ?? 0))) })}
+                        className="h-8 w-16 shrink-0"
+                      >
+                        {[5, 4, 3, 2, 1].map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                  ))}
+                </div>
+              )}
               {d.type === "BS" && (
                 <div className="flex gap-2">
                   {(["Benar", "Salah"] as const).map((v) => (
@@ -333,6 +433,10 @@ export function BulkEditor({
                 <Input aria-label={`Jawaban diterima soal ${i + 1}`} placeholder="Jawaban yang diterima — pisahkan dengan | (mis. def | define)" value={d.accepted} onChange={(e) => update(i, { accepted: e.target.value })} />
               )}
               {d.type === "Esai" && <p className="text-xs text-muted-foreground">Esai dinilai manual setelah ujian.</p>}
+              <details className="text-sm" open={!!d.pembahasan}>
+                <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Pembahasan (opsional)</summary>
+                <Textarea aria-label={`Pembahasan soal ${i + 1}`} rows={2} maxLength={40_000} value={d.pembahasan} onChange={(e) => update(i, { pembahasan: e.target.value })} className="mt-1" />
+              </details>
               {err && (
                 <p className="flex items-center gap-1.5 text-xs text-destructive">
                   <AlertCircle className="size-3.5" aria-hidden /> {err}

@@ -5,9 +5,11 @@
  * Id pilihan (a–f) tidak berubah, jadi koreksi otomatis tidak terpengaruh.
  */
 
-export type ExamLayout = { questions: string[]; options: Record<string, string[]> }
+import { orderBySubtes, shuffleWithinSubtes } from "./skd"
 
-type LayoutQuestion = { id: string; options: unknown }
+export type ExamLayout ={ questions: string[]; options: Record<string, string[]> }
+
+type LayoutQuestion = { id: string; options: unknown; subtes?: string | null }
 
 function shuffled<T>(items: T[], random: () => number) {
   const out = [...items]
@@ -22,15 +24,20 @@ const optionIds = (q: LayoutQuestion) => ((q.options as { id: string }[] | null)
 
 export function buildLayout(
   questions: LayoutQuestion[],
-  settings: { shuffleQuestions: boolean; shuffleOptions: boolean },
+  settings: { shuffleQuestions: boolean; shuffleOptions: boolean; scoringMode?: string },
   random: () => number = Math.random
 ): ExamLayout {
-  const ids = questions.map((q) => q.id)
   const options: Record<string, string[]> = {}
   for (const q of questions) {
     const opts = optionIds(q)
     if (opts.length > 1) options[q.id] = settings.shuffleOptions ? shuffled(opts, random) : opts
   }
+  // SKD CPNS: blok TWK → TIU → TKP tetap (rentang nomor baku); pengacakan hanya di dalam blok.
+  if (settings.scoringMode === "SKD_CPNS") {
+    const withSubtes = questions.map((q) => ({ id: q.id, subtes: q.subtes ?? null }))
+    return { questions: settings.shuffleQuestions ? shuffleWithinSubtes(withSubtes, random) : orderBySubtes(withSubtes).map((q) => q.id), options }
+  }
+  const ids = questions.map((q) => q.id)
   return { questions: settings.shuffleQuestions ? shuffled(ids, random) : ids, options }
 }
 

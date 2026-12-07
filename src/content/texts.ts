@@ -9,23 +9,30 @@ import type { Role } from "@/lib/auth/roles"
 type TextDef = { group: string; label: string; default: string; max?: number; multiline?: boolean; vars?: readonly string[] }
 
 export const TEXTS = {
-  "app.name": { group: "Umum", label: "Nama aplikasi (judul tab, logo teks, menu)", default: "SmartTest", max: 40 },
-  "app.tagline": { group: "Umum", label: "Deskripsi singkat (meta description)", default: "Platform ujian online (CBT) untuk kuis, UTS, UAS, dan tes umum.", max: 160, multiline: true },
+  "app.name": { group: "Umum", label: "Nama aplikasi (judul tab, logo teks, menu)", default: "SmartCAT", max: 40 },
+  "app.subtitle": { group: "Umum", label: "Subjudul aplikasi (di bawah logo & halaman masuk)", default: "Platform Simulasi CAT SKD CPNS 2026", max: 80 },
+  "app.tagline": {
+    group: "Umum",
+    label: "Deskripsi singkat (meta description)",
+    default: "SmartCAT — Platform Simulasi CAT SKD CPNS 2026: tryout TWK, TIU, TKP dengan penilaian Nilai Ambang Batas dan pembahasan lengkap.",
+    max: 160,
+    multiline: true,
+  },
 
-  "login.hero.title": { group: "Halaman Masuk", label: "Judul panel kiri", default: "Ujian online yang rapi, cepat, dan aman.", max: 80 },
+  "login.hero.title": { group: "Halaman Masuk", label: "Judul panel kiri", default: "Latihan CAT SKD CPNS 2026 seperti ujian sebenarnya.", max: 80 },
   "login.hero.subtitle": {
     group: "Halaman Masuk",
     label: "Deskripsi panel kiri",
-    default: "Kelola mata uji, bank soal, dan jadwal ujian — peserta mengerjakan dengan tampilan CBT yang nyaman.",
+    default: "110 soal TWK, TIU, dan TKP dalam 100 menit — skor per subtes, status Nilai Ambang Batas, dan pembahasan lengkap.",
     max: 200,
     multiline: true,
   },
-  "login.point1": { group: "Halaman Masuk", label: "Poin keunggulan 1", default: "Kuis, UTS, UAS, dan tes umum dalam satu tempat", max: 90 },
-  "login.point2": { group: "Halaman Masuk", label: "Poin keunggulan 2", default: "Impor soal dari Word & Excel, buat puluhan soal sekaligus", max: 90 },
-  "login.point3": { group: "Halaman Masuk", label: "Poin keunggulan 3", default: "Pengamanan ujian: layar penuh, satu perangkat, Safe Exam Browser", max: 90 },
-  "login.footnote": { group: "Halaman Masuk", label: "Catatan bawah panel kiri", default: "Jawaban tersimpan otomatis selama ujian", max: 90 },
-  "login.title": { group: "Halaman Masuk", label: "Judul form", default: "Selamat datang 👋", max: 60 },
-  "login.subtitle": { group: "Halaman Masuk", label: "Subjudul form", default: "Masuk untuk mengelola atau mengerjakan ujian.", max: 120 },
+  "login.point1": { group: "Halaman Masuk", label: "Poin keunggulan 1", default: "Tampilan CAT: satu soal per layar, panel nomor, ragu-ragu, timer", max: 90 },
+  "login.point2": { group: "Halaman Masuk", label: "Poin keunggulan 2", default: "Passing grade TWK ≥ 65 · TIU ≥ 80 · TKP ≥ 166", max: 90 },
+  "login.point3": { group: "Halaman Masuk", label: "Poin keunggulan 3", default: "Soal HOTS kisi-kisi 2026 + pembahasan & bobot TKP 1–5", max: 90 },
+  "login.footnote": { group: "Halaman Masuk", label: "Catatan bawah panel kiri", default: "Jawaban tersimpan otomatis selama tryout", max: 90 },
+  "login.title": { group: "Halaman Masuk", label: "Judul form", default: "Selamat datang, pejuang NIP 👋", max: 60 },
+  "login.subtitle": { group: "Halaman Masuk", label: "Subjudul form", default: "Masuk untuk mengerjakan tryout atau mengelola bank soal.", max: 120 },
   "login.cta": { group: "Halaman Masuk", label: "Tombol masuk", default: "Masuk", max: 30 },
 
   "dashboard.greeting": { group: "Dashboard", label: "Sapaan di atas nama", default: "Selamat datang kembali", max: 60 },
@@ -56,7 +63,7 @@ export const TEXTS = {
   "nav.profil": { group: "Menu Navigasi", label: "Profil & Password", default: "Profil & Password", max: 30 },
 
   "sidebar.staff.title": { group: "Kartu Sidebar", label: "Staf: judul", default: "Impor soal sekaligus", max: 50 },
-  "sidebar.staff.text": { group: "Kartu Sidebar", label: "Staf: deskripsi", default: "Unggah dari Word atau Excel memakai templat SmartTest.", max: 120, multiline: true },
+  "sidebar.staff.text": { group: "Kartu Sidebar", label: "Staf: deskripsi", default: "Unggah dari Word/Excel memakai templat SmartCAT, atau buat soal HOTS dengan AI.", max: 120, multiline: true },
   "sidebar.staff.cta": { group: "Kartu Sidebar", label: "Staf: tombol", default: "Impor sekarang", max: 30 },
   "sidebar.participant.title": { group: "Kartu Sidebar", label: "Peserta: judul", default: "Siap ujian?", max: 50 },
   "sidebar.participant.text": { group: "Kartu Sidebar", label: "Peserta: deskripsi", default: "Pastikan koneksi stabil dan baca tata tertib sebelum mulai.", max: 120, multiline: true },

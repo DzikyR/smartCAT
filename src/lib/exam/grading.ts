@@ -5,7 +5,8 @@
 
 import type { QuestionType } from "@/generated/prisma/enums"
 
-export type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[] } | null
+/** PG: optionId · B/S: value · Isian: accepted · PG_TKP: scores { a: 1–5, … } */
+export type AnswerKey = { optionId?: string; value?: boolean; accepted?: string[]; scores?: Record<string, number> } | null
 export type GradableQuestion = { id: string; type: QuestionType; points: number; answerKey: unknown }
 /** Jawaban mahasiswa: id pilihan (PG), "true"/"false" (B/S), atau teks (isian/esai). */
 export type QuizAnswers = Record<string, string>
@@ -29,6 +30,12 @@ export function autoGradeQuiz(questions: GradableQuestion[], answers: QuizAnswer
       case "MULTIPLE_CHOICE":
         scores[q.id] = answer !== "" && answer === key?.optionId ? q.points : 0
         break
+      case "PG_TKP": {
+        // Skor opsi terpilih (1–5), dibatasi poin maksimum soal; kosong/opsi tak dikenal = 0.
+        const s = answer !== "" ? key?.scores?.[answer] : undefined
+        scores[q.id] = typeof s === "number" && Number.isFinite(s) ? Math.max(0, Math.min(q.points, s)) : 0
+        break
+      }
       case "TRUE_FALSE":
         scores[q.id] = answer !== "" && key?.value !== undefined && answer === String(key.value) ? q.points : 0
         break

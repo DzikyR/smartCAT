@@ -43,6 +43,12 @@ export const FEATURES = {
     category: "Bank Soal",
     roles: ["ADMIN", "DOSEN"],
   },
+  "bank-soal.ai": {
+    name: "AI Question Generator & Extractor",
+    description: "Buat soal HOTS SKD CPNS dengan AI (ekstrak/konversi kisi-kisi atau generate dari topik); hasil wajib melalui pratinjau impor.",
+    category: "Bank Soal",
+    roles: ["ADMIN", "DOSEN"],
+  },
   "ujian-kelola.ekspor": {
     name: "Ekspor Nilai (Excel)",
     description: "Unduh rekap nilai & analisis butir dari halaman hasil ujian.",

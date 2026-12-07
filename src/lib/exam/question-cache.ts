@@ -1,5 +1,6 @@
 import "server-only"
 import { db } from "@/lib/db"
+import { sanitizeOptions, sanitizeRichText } from "./svg"
 
 /**
  * Cache soal ujian di memori proses (tanpa kunci jawaban). Saat ratusan peserta
@@ -12,12 +13,15 @@ import { db } from "@/lib/db"
 const TTL_MS = 30_000
 const MAX_EXAMS = 200
 
-const load = (examId: string) =>
-  db.examQuestion.findMany({
-    where: { examId },
-    orderBy: [{ order: "asc" }, { id: "asc" }],
-    select: { id: true, type: true, prompt: true, options: true, points: true },
-  })
+// Tanpa answerKey (termasuk bobot TKP) & pembahasan. SVG disanitasi ulang di server sebelum ke klien.
+const load = async (examId: string) =>
+  (
+    await db.examQuestion.findMany({
+      where: { examId },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: { id: true, type: true, prompt: true, options: true, points: true, subtes: true },
+    })
+  ).map((q) => ({ ...q, prompt: sanitizeRichText(q.prompt), options: sanitizeOptions(q.options as { id: string; text: string }[] | null) }))
 
 export type RunnerQuestion = Awaited<ReturnType<typeof load>>[number]
 type Entry = { at: number; value: Promise<RunnerQuestion[]> }

@@ -4,6 +4,8 @@ import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { db } from "@/lib/db"
 import { HOME, SESSION_EXPIRED_URL, type Role } from "@/lib/auth/roles"
+import { accountBlock } from "@/lib/auth/approval"
+import { getAuthSettings } from "@/lib/site/config"
 
 /**
  * Data Access Layer — sumber kebenaran otorisasi. Selalu membaca ulang user
@@ -17,9 +19,11 @@ export const getCurrentUser = cache(async () => {
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, name: true, email: true, username: true, role: true, isActive: true, mustChangePassword: true, passwordChangedAt: true },
+    select: { id: true, name: true, email: true, username: true, role: true, isActive: true, mustChangePassword: true, passwordChangedAt: true, approvedAt: true, accessUntil: true },
   })
   if (!user || !user.isActive) return null
+  // Sesi lama ikut berhenti bila akun belum/tidak lagi diverifikasi atau masa aksesnya (kupon) habis.
+  if (accountBlock(user, (await getAuthSettings()).requireApproval)) return null
   if (user.passwordChangedAt && (session.user.authAt ?? 0) < user.passwordChangedAt.getTime()) return null
 
   return {

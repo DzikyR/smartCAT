@@ -7,6 +7,9 @@ import { authConfig } from "@/auth.config"
 import { db } from "@/lib/db"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
 import { linkGoogleAccount, type GoogleProfile } from "@/lib/auth/account"
+import { accountBlock } from "@/lib/auth/approval"
+import { redeemCoupon } from "@/lib/auth/coupon-login"
+import { getAuthSettings } from "@/lib/site/config"
 
 /** Google aktif bila AUTH_GOOGLE_ID & AUTH_GOOGLE_SECRET diisi (redirect URI: {AUTH_URL}/api/auth/callback/google). */
 const googleEnabled = !!(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET)
@@ -15,7 +18,7 @@ const MAX_FAILED_ATTEMPTS = 5
 const LOCK_DURATION_MS = 15 * 60 * 1000
 
 // Hash dummy agar waktu respons sama saat akun tidak ada (cegah user enumeration).
-const DUMMY_HASH = bcrypt.hashSync("smarttest-dummy-password", 12)
+const DUMMY_HASH = bcrypt.hashSync("smartcat-dummy-password", 12)
 
 const credentialsSchema = z.object({
   /** Email atau username (NIM/NIP/nomor peserta) */
@@ -28,6 +31,21 @@ class AccountLockedError extends CredentialsSignin {
 }
 class RateLimitedError extends CredentialsSignin {
   code = "rate_limited"
+}
+/** Mode 1: akun peserta belum diverifikasi admin. */
+class PendingApprovalError extends CredentialsSignin {
+  code = "pending"
+}
+/** Batas akses akun (masa berlaku kupon) sudah lewat. */
+class AccessExpiredError extends CredentialsSignin {
+  code = "expired"
+}
+/** Mode 2: kode kupon — kode error dari redeemCoupon. */
+class CouponError extends CredentialsSignin {
+  constructor(code: string) {
+    super()
+    this.code = code
+  }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -90,11 +108,38 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null
         }
 
+        // Password benar → baru beri tahu status verifikasi/masa akses (tidak membocorkan akun ke penebak).
+        const block = accountBlock(user, (await getAuthSettings()).requireApproval)
+        if (block) {
+          await db.auditLog.create({ data: { action: "LOGIN_BLOCKED", severity: "INFO", userId: user.id, ipAddress: ip, userAgent, metadata: { reason: block } } })
+          throw block === "pending" ? new PendingApprovalError() : new AccessExpiredError()
+        }
+
         await db.$transaction([
           db.user.update({ where: { id: user.id }, data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() } }),
           db.auditLog.create({ data: { action: "LOGIN_SUCCESS", userId: user.id, ipAddress: ip, userAgent } }),
         ])
         return { id: user.id, name: user.name, email: user.email, role: user.role }
+      },
+    }),
+    // Mode 2: login dengan kode kupon dari admin (signIn("coupon", { code, name })).
+    Credentials({
+      id: "coupon",
+      name: "Kode kupon",
+      credentials: { code: {}, name: {} },
+      async authorize(raw, request) {
+        const ip = clientIp(request.headers)
+        const userAgent = request.headers.get("user-agent")?.slice(0, 255) ?? null
+        // Lebih ketat dari login password: kode kupon adalah satu-satunya rahasia.
+        if (!rateLimit(`coupon:${ip}`, 10, 15 * 60 * 1000).ok) throw new RateLimitedError()
+        if (!(await getAuthSettings()).couponLogin) throw new CouponError("coupon_disabled")
+        const r = await redeemCoupon((raw as { code?: unknown })?.code, (raw as { name?: unknown })?.name)
+        if (!r.ok) {
+          await db.auditLog.create({ data: { action: "COUPON_LOGIN_FAILED", severity: "WARNING", ipAddress: ip, userAgent, metadata: { reason: r.error } } })
+          throw new CouponError(r.error)
+        }
+        await db.auditLog.create({ data: { action: "LOGIN_SUCCESS", userId: r.user.id, ipAddress: ip, userAgent, metadata: { provider: "coupon" } } })
+        return r.user
       },
     }),
   ],

@@ -5,6 +5,7 @@ import { generateTempPassword, hashPassword } from "@/lib/password"
 import { getAuthSettings, getTexts } from "@/lib/site/config"
 import { sendMail } from "@/lib/mail"
 import { decideGoogleLogin, normalizeGoogleEmail, type GoogleProfile } from "./google"
+import { accountBlock } from "./approval"
 
 // ---------------------------------------------------------------------------
 // Reset password
@@ -86,6 +87,9 @@ export async function linkGoogleAccount(profile: GoogleProfile): Promise<true | 
 
   if (decision.action === "deny") return `/login?error=${decision.error}`
   if (decision.action === "login") {
+    const row = await db.user.findUnique({ where: { id: decision.userId }, select: { role: true, approvedAt: true, accessUntil: true } })
+    const block = row && accountBlock(row, settings.requireApproval)
+    if (block) return `/login?error=${block}`
     await db.user.update({ where: { id: decision.userId }, data: { ...(decision.link ? { googleId: profile.sub } : {}), lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null } })
     await db.auditLog.create({ data: { action: "LOGIN_SUCCESS", userId: decision.userId, metadata: { provider: "google", linked: decision.link } } })
     return true
@@ -99,9 +103,11 @@ export async function linkGoogleAccount(profile: GoogleProfile): Promise<true | 
       // Akun Google tidak punya password; password acak ini tidak diketahui siapa pun (bisa diatur lewat Lupa Password).
       passwordHash: await hashPassword(generateTempPassword(32), 10),
       lastLoginAt: new Date(),
+      // Mode 1: akun Google baru menunggu verifikasi admin bila diwajibkan.
+      approvedAt: settings.requireApproval ? null : new Date(),
     },
     select: { id: true },
   })
-  await db.auditLog.create({ data: { action: "USER_REGISTERED", userId: created.id, entity: "User", entityId: created.id, metadata: { provider: "google" } } })
-  return true
+  await db.auditLog.create({ data: { action: "USER_REGISTERED", userId: created.id, entity: "User", entityId: created.id, metadata: { provider: "google", pending: settings.requireApproval } } })
+  return settings.requireApproval ? "/login?registered=pending" : true
 }

@@ -100,6 +100,14 @@ export function BankPickerFields({ items, topics }: { items: BankPick[]; topics:
               ))}
             </NativeSelect>
           </FormField>
+          <FormField name="subtes" label="Subtes SKD">
+            <NativeSelect id="subtes" name="subtes" defaultValue="">
+              <option value="">Semua subtes</option>
+              <option value="TWK">TWK</option>
+              <option value="TIU">TIU</option>
+              <option value="TKP">TKP</option>
+            </NativeSelect>
+          </FormField>
           <FormField name="topic" label="Topik">
             <NativeSelect id="topic" name="topic" defaultValue="">
               <option value="">Semua topik</option>

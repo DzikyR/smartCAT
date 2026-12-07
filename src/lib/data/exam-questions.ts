@@ -7,7 +7,16 @@ import { invalidateExamQuestions } from "@/lib/exam/question-cache"
 import type { CurrentUser } from "@/lib/auth/dal"
 import { getManagedExam } from "./access"
 
-type CopyableQuestion = { type: Prisma.ExamQuestionCreateManyInput["type"]; prompt: string; options: unknown; answerKey: unknown; points: number; sourceId?: string | null }
+type CopyableQuestion = {
+  type: Prisma.ExamQuestionCreateManyInput["type"]
+  prompt: string
+  options: unknown
+  answerKey: unknown
+  points: number
+  sourceId?: string | null
+  subtes?: Prisma.ExamQuestionCreateManyInput["subtes"]
+  pembahasan?: string | null
+}
 
 /** Ujian yang soalnya boleh diubah: dikelola pengguna & belum ada percobaan yang dikumpulkan. */
 export async function editableExam(user: CurrentUser, examId: string) {
@@ -33,6 +42,8 @@ export async function appendExamQuestions(examId: string, questions: CopyableQue
       points: q.points,
       order: start + i + 1,
       sourceId: q.sourceId ?? null,
+      subtes: q.subtes ?? null,
+      pembahasan: q.pembahasan ?? null,
     })),
   })
   invalidateExamQuestions(examId)

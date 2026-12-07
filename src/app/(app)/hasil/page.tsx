@@ -6,6 +6,7 @@ import { requireFeature } from "@/lib/features/access"
 import { formatDateTime } from "@/lib/format"
 import { examLabel } from "@/lib/labels"
 import { round2 } from "@/lib/exam/grading"
+import { isSkdResult } from "@/lib/exam/skd"
 import { cn } from "@/lib/utils"
 import { EmptyState, PageHeader, StatCard } from "@/components/shell/page-parts"
 import { Card } from "@/components/ui/card"
@@ -24,12 +25,21 @@ export default async function ResultsPage() {
       score: true,
       submittedAt: true,
       feedback: true,
-      exam: { select: { id: true, title: true, kind: true, category: { select: { name: true } }, showScore: true, passingScore: true, subject: { select: { code: true, name: true } } } },
+      skdResult: true,
+      exam: {
+        select: { id: true, title: true, kind: true, category: { select: { name: true } }, showScore: true, scoringMode: true, passingScore: true, subject: { select: { code: true, name: true } } },
+      },
     },
   })
   const visible = attempts.filter((a) => a.exam.showScore && a.score !== null)
   const mean = visible.length ? round2(visible.reduce((s, a) => s + (a.score as number), 0) / visible.length) : null
-  const passed = visible.filter((a) => a.exam.passingScore !== null && (a.score as number) >= a.exam.passingScore).length
+  const skdOf = (a: (typeof attempts)[number]) => (a.exam.scoringMode === "SKD_CPNS" && isSkdResult(a.skdResult) ? a.skdResult : null)
+  const passOf = (a: (typeof attempts)[number]) => {
+    const skd = skdOf(a)
+    if (skd) return skd.passed
+    return a.exam.passingScore !== null ? (a.score as number) >= a.exam.passingScore : null
+  }
+  const passed = visible.filter((a) => passOf(a) === true).length
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,10 +56,11 @@ export default async function ResultsPage() {
           <ul className="divide-y">
             {attempts.map((a) => {
               const shown = a.exam.showScore && a.score !== null
-              const pass = shown && a.exam.passingScore !== null ? (a.score as number) >= a.exam.passingScore : null
+              const pass = shown ? passOf(a) : null
+              const skd = shown ? skdOf(a) : null
               return (
                 <li key={a.id}>
-                  <Link href={`/ujian/${a.exam.id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40">
+                  <Link href={shown ? `/hasil/${a.id}` : `/ujian/${a.exam.id}`} className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40">
                     <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-tint-violet text-xs font-bold text-tint-violet-fg">{examLabel(a.exam)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{a.exam.title}</span>
@@ -63,7 +74,14 @@ export default async function ResultsPage() {
                         {pass ? "Lulus" : "Belum lulus"}
                       </span>
                     )}
-                    {shown ? (
+                    {skd ? (
+                      <span className="text-right">
+                        <span className="block text-xl font-bold tabular-nums">{skd.total}</span>
+                        <span className="block text-[11px] text-muted-foreground tabular-nums">
+                          TWK {skd.TWK} · TIU {skd.TIU} · TKP {skd.TKP}
+                        </span>
+                      </span>
+                    ) : shown ? (
                       <span className="text-xl font-bold tabular-nums">{a.score}</span>
                     ) : (
                       <span className="text-xs text-muted-foreground">{a.status === "SUBMITTED" ? "Menunggu koreksi" : "Belum diumumkan"}</span>

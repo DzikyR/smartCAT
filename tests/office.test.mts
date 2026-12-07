@@ -11,8 +11,11 @@ const ab = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLeng
 const xlsx: Buffer = await office.buildExcelTemplate()
 let r = await office.parseExcel(ab(xlsx))
 check("Templat Excel → 5 soal contoh terbaca tanpa error", r.questions.length === 5 && r.errors.length === 0, r)
-check("Excel: jenis PG/PG/BS/Isian/Esai sesuai urutan", r.questions.map((q: { type: string }) => q.type).join() === "MULTIPLE_CHOICE,MULTIPLE_CHOICE,TRUE_FALSE,SHORT_ANSWER,ESSAY", r.questions.map((q: { type: string }) => q.type))
-check("Excel: PG kedua punya 5 pilihan, kunci B, kesulitan Sedang", r.questions[1].options.length === 5 && r.questions[1].answerKey.optionId === "b" && r.questions[1].difficulty === 2)
+check("Excel: jenis PG/PG/PG_TKP/BS/Esai sesuai urutan", r.questions.map((q: { type: string }) => q.type).join() === "MULTIPLE_CHOICE,MULTIPLE_CHOICE,PG_TKP,TRUE_FALSE,ESSAY", r.questions.map((q: { type: string }) => q.type))
+check("Excel: TWK kunci D + pembahasan, poin bawaan 5", r.questions[0].subtes === "TWK" && r.questions[0].answerKey.optionId === "d" && r.questions[0].points === 5 && !!r.questions[0].pembahasan, r.questions[0])
+check("Excel: TIU 5 pilihan, kunci D, kesulitan Mudah", r.questions[1].subtes === "TIU" && r.questions[1].options.length === 5 && r.questions[1].answerKey.optionId === "d" && r.questions[1].difficulty === 1, r.questions[1])
+check("Excel: PG_TKP bobot C=5, A=1, subtes TKP", r.questions[2].subtes === "TKP" && r.questions[2].answerKey.scores.c === 5 && r.questions[2].answerKey.scores.a === 1, r.questions[2])
+check("Excel: soal umum tanpa subtes tetap poin 1/10", r.questions[3].subtes === null && r.questions[3].points === 1 && r.questions[4].points === 10)
 
 // Excel buatan pengguna: baris salah dilaporkan dengan nomor barisnya.
 const wb = new ExcelJS.Workbook()
@@ -28,7 +31,8 @@ check("Excel pengguna: 2 valid, 1 error 'Baris 3', baris kosong dilewati", r.que
 const docx: Buffer = await office.buildWordTemplate()
 r = await office.parseWord(ab(docx))
 check("Templat Word → 5 soal contoh, petunjuk diabaikan", r.questions.length === 5 && r.errors.length === 0, r)
-check("Word: PG pertama kunci B (tanda *), topik & kesulitan terbaca", r.questions[0].answerKey.optionId === "b" && r.questions[0].topic === "Pengetahuan Umum" && r.questions[0].difficulty === 1, r.questions[0])
+check("Word: TWK kunci E (tanda *), topik, subtes & pembahasan terbaca", r.questions[0].answerKey.optionId === "e" && r.questions[0].topic === "Integritas" && r.questions[0].subtes === "TWK" && r.questions[0].pembahasan?.includes("KPK"), r.questions[0])
+check("Word: TIU kunci C via baris Kunci; TKP bobot B=5", r.questions[1].answerKey.optionId === "c" && r.questions[1].subtes === "TIU" && r.questions[2].type === "PG_TKP" && r.questions[2].answerKey.scores.b === 5, r.questions.slice(1, 3))
 
 r = await office.parseExcel(ab(Buffer.from("bukan excel")))
 check("Berkas rusak (.xlsx palsu) → pesan jelas", r.questions.length === 0 && /bukan Excel/.test(r.errors[0]), r)

@@ -2,6 +2,8 @@ import "server-only"
 import { db } from "@/lib/db"
 import { audit } from "@/lib/audit"
 import { autoGradeQuiz, quizPercent, type QuizAnswers } from "./grading"
+import { computeSkd, formasiOf, skdPercent } from "./skd"
+import { getSkdRegulation } from "./regulation"
 
 /** Toleransi keterlambatan jaringan saat ujian dikumpulkan otomatis. */
 export const ATTEMPT_GRACE_MS = 2 * 60 * 1000
@@ -34,7 +36,7 @@ export function sanitizeAnswers(raw: QuizAnswers, validIds: Set<string>) {
  */
 export async function finalizeAttempt(opts: {
   attemptId: string
-  exam: { id: string; dueAt?: Date | null; workType?: string } & TimedExam
+  exam: { id: string; dueAt?: Date | null; workType?: string; scoringMode?: string; skdFormasi?: string | null } & TimedExam
   answers?: QuizAnswers
   flagged?: string[]
   actorId: string
@@ -49,20 +51,24 @@ export async function finalizeAttempt(opts: {
   })
   if (!attempt) return null
 
-  const questions = await db.examQuestion.findMany({ where: { examId: opts.exam.id }, select: { id: true, type: true, points: true, answerKey: true } })
+  const questions = await db.examQuestion.findMany({ where: { examId: opts.exam.id }, select: { id: true, type: true, points: true, answerKey: true, subtes: true } })
   const valid = new Set(questions.map((q) => q.id))
   const stored = sanitizeAnswers((attempt.answers as QuizAnswers | null) ?? {}, valid)
   const late = isPastDeadline(opts.exam, attempt)
   const answers = opts.answers && !late ? sanitizeAnswers(opts.answers, valid) : stored
 
   const { scores, pendingEssay } = autoGradeQuiz(questions, answers)
-  const score = pendingEssay ? null : quizPercent(questions, scores)
+  // SKD CPNS: rekap per subtes + ambang batas; score tetap 0–100 (total/maks) untuk rekap lama.
+  // Ambang batas dari Regulasi SKD (formasi ujian) yang berlaku saat dikumpulkan; tersimpan sebagai snapshot di skdResult.
+  const skd = opts.exam.scoringMode === "SKD_CPNS" ? computeSkd(questions, scores, formasiOf(await getSkdRegulation(), opts.exam.skdFormasi)) : null
+  const score = pendingEssay ? null : skd ? skdPercent(skd) : quizPercent(questions, scores)
   const now = new Date()
   const updated = await db.attempt.updateMany({
     where: { id: attempt.id, status: "IN_PROGRESS" },
     data: {
       answers,
       questionScores: scores,
+      ...(skd ? { skdResult: skd } : {}),
       ...(opts.flagged && !late ? { flagged: opts.flagged.filter((id) => valid.has(id)) } : {}),
       status: pendingEssay ? "SUBMITTED" : "GRADED",
       score,

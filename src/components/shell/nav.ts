@@ -1,4 +1,4 @@
-import { Activity, BookOpenText, ClipboardList, FileClock, LayoutDashboard, Library, MonitorCheck, Palette, School, Tags, ToggleRight, Trophy, UserRound, Users, UsersRound, type LucideIcon } from "lucide-react"
+import { Activity, BookOpenText, Bot, ClipboardList, FileClock, LayoutDashboard, Library, MonitorCheck, Palette, Scale, School, Tags, Ticket, ToggleRight, Trophy, UserRound, Users, UsersRound, type LucideIcon } from "lucide-react"
 import type { Role } from "@/lib/auth/roles"
 import type { FeatureKey } from "@/lib/features/registry"
 import { DEFAULT_TEXTS, type TextKey } from "@/content/texts"
@@ -19,7 +19,7 @@ export const NAV: NavSection[] = [
   {
     items: [
       { href: "/dashboard", ...text("nav.dashboard"), icon: LayoutDashboard, roles: ALL },
-      { href: "/kelas", ...text("nav.kelas"), icon: School, roles: ALL },
+      { href: "/kelas", ...text("nav.kelas"), icon: School, roles: STAFF }, // CAT online: peserta tidak memakai menu kelas
     ],
   },
   {
@@ -41,9 +41,12 @@ export const NAV: NavSection[] = [
       { href: "/admin/pengguna", ...text("nav.pengguna"), icon: Users, roles: ADMINS },
       { href: "/admin/kelompok", ...text("nav.kelompok"), icon: UsersRound, roles: ADMINS, feature: "admin.kelompok" },
       { href: "/admin/kategori", label: "Kategori Ujian", icon: Tags, roles: ADMINS },
+      { href: "/admin/regulasi", label: "Regulasi SKD", icon: Scale, roles: ADMINS },
+      { href: "/admin/kupon", label: "Kupon Login", icon: Ticket, roles: ADMINS },
       { href: "/admin/log", label: "Log Aktivitas", icon: FileClock, roles: ["SUPER_ADMIN"] },
       { href: "/admin/fitur", label: "Kontrol Fitur", icon: ToggleRight, roles: ["SUPER_ADMIN"] },
       { href: "/admin/situs", label: "Tampilan Situs", icon: Palette, roles: ["SUPER_ADMIN"] },
+      { href: "/admin/ai", label: "Pengaturan AI", icon: Bot, roles: ["SUPER_ADMIN"] },
     ],
   },
   { title: DEFAULT_TEXTS["nav.section.akun"], titleKey: "nav.section.akun", items: [{ href: "/profil", ...text("nav.profil"), icon: UserRound, roles: ALL }] },
@@ -72,6 +75,9 @@ export const SEGMENT_LABELS: Record<string, string> = {
   monitoring: "Monitoring Ujian",
   kelas: "Kelas",
   kategori: "Kategori Ujian",
+  regulasi: "Regulasi SKD",
+  kupon: "Kupon Login",
+  ai: "AI",
   gabung: "Gabung Kelas",
   fitur: "Kontrol Fitur",
   situs: "Tampilan Situs",

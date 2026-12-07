@@ -34,6 +34,8 @@ const toCreate = (q: ImportedQuestion, subjectId: string, createdById: string) =
   points: q.points,
   topic: q.topic,
   difficulty: q.difficulty,
+  subtes: q.subtes ?? null,
+  pembahasan: q.pembahasan ?? null,
 })
 
 /** Simpan soal ke bank (dan opsional langsung ke sebuah ujian). */
@@ -156,9 +158,10 @@ export async function previewImport(_prev: ActionResult<unknown>, formData: Form
   return ok(undefined, result)
 }
 
-export async function saveImported(subjectId: string, examId: string | null, items: unknown[]): Promise<ActionResult> {
+/** Simpan hasil pratinjau. `via` = jalur asal (impor berkas/teks atau AI) — menentukan izin fitur. */
+export async function saveImported(subjectId: string, examId: string | null, items: unknown[], via: "impor" | "ai" = "impor"): Promise<ActionResult> {
   const user = await requireRole(...STAFF)
-  if (!(await isFeatureEnabled("bank-soal.impor", user.role))) return fail(FEATURE_DISABLED)
+  if (!(await isFeatureEnabled(via === "ai" ? "bank-soal.ai" : "bank-soal.impor", user.role))) return fail(FEATURE_DISABLED)
   if (!Array.isArray(items) || items.length === 0) return fail("Tidak ada soal untuk disimpan.")
   if (items.length > MAX_IMPORT_QUESTIONS) return fail(`Maksimal ${MAX_IMPORT_QUESTIONS} soal per impor.`)
   const questions: ImportedQuestion[] = []
@@ -169,7 +172,7 @@ export async function saveImported(subjectId: string, examId: string | null, ite
   }
   const err = await persist(user, subjectId, questions, examId)
   if (err) return err
-  await audit("QUESTIONS_IMPORTED", { userId: user.id, entity: "Subject", entityId: subjectId, metadata: { count: questions.length, examId } })
+  await audit(via === "ai" ? "QUESTIONS_AI_SAVED" : "QUESTIONS_IMPORTED", { userId: user.id, entity: "Subject", entityId: subjectId, metadata: { count: questions.length, examId } })
   refresh()
   return ok(`${questions.length} soal diimpor${examId ? " ke bank dan ujian" : " ke bank soal"}.`)
 }

@@ -1,5 +1,7 @@
 // =============================================================================
-//  SmartTest — Skema Database
+//  SmartCAT — Skema Database (Platform Simulasi CAT SKD CPNS 2026)
+//  Turunan SmartTest; tambahan CPNS: Subtes TWK/TIU/TKP, PG_TKP (bobot 1–5),
+//  pembahasan, ScoringMode SKD_CPNS, Attempt.skdResult.
 //
 //  Mata Uji (Mata Kuliah / Umum) ─▶ Bank Soal
 //                                └▶ Ujian ─▶ Soal Ujian (salinan dari bank)
@@ -37,6 +39,21 @@ enum QuestionType {
   TRUE_FALSE
   SHORT_ANSWER
   ESSAY
+  /// Pilihan ganda berbobot (TKP): tiap opsi A–E bernilai 1–5, disimpan di answerKey.scores
+  PG_TKP
+}
+
+/// Subtes SKD CPNS
+enum Subtes {
+  TWK
+  TIU
+  TKP
+}
+
+/// Cara penilaian ujian
+enum ScoringMode {
+  STANDARD // persentase 0–100 + nilai lulus (bawaan SmartTest)
+  SKD_CPNS // skor per subtes + Nilai Ambang Batas TWK/TIU/TKP (src/lib/exam/skd.ts)
 }
 
 enum ExamKind {
@@ -128,6 +145,11 @@ model User {
   /// Sesi (JWT) yang dibuat sebelum waktu ini tidak berlaku
   passwordChangedAt  DateTime?
   lastLoginAt        DateTime?
+  /// Diverifikasi admin. null = menunggu verifikasi (daftar mandiri / Google bila verifikasi diwajibkan).
+  /// Bawaan now(): akun buatan admin, seeder, dan kupon langsung terverifikasi.
+  approvedAt         DateTime? @default(now())
+  /// Batas akses akun (mis. masa berlaku kupon); null = tanpa batas
+  accessUntil        DateTime?
   /// "sub" akun Google yang tertaut (login dengan Google)
   googleId           String?   @unique
   createdAt          DateTime  @default(now())
@@ -148,6 +170,8 @@ model User {
   materials       Material[]
   materialDone    MaterialProgress[]
   materialNotes   MaterialComment[]
+  /// Kupon login yang membuat akun ini (login mode kupon)
+  coupon          LoginCoupon?
 
   @@index([role])
   @@map("users")
@@ -239,6 +263,8 @@ model Group {
   /// Materi pembelajaran (tab Materi)
   materialTopics MaterialTopic[]
   materials      Material[]
+  /// Kupon login yang otomatis memasukkan pemakainya ke kelompok ini
+  loginCoupons   LoginCoupon[]
 
   @@index([ownerId])
   @@map("groups")
@@ -281,6 +307,10 @@ model Question {
   topic      String?
   /// 1 = Mudah, 2 = Sedang, 3 = Sulit
   difficulty Int          @default(2)
+  /// Subtes SKD (null = soal umum non-CPNS)
+  subtes     Subtes?
+  /// Pembahasan/penjelasan jawaban (boleh memuat <svg> tersanitasi)
+  pembahasan String?
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
@@ -290,6 +320,7 @@ model Question {
   createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([subjectId, topic])
+  @@index([subjectId, subtes])
   @@map("questions")
 }
 
@@ -315,6 +346,11 @@ model Exam {
   shuffleQuestions  Boolean   @default(true)
   shuffleOptions    Boolean   @default(true)
   showScore         Boolean   @default(true)
+  /// Peserta boleh melihat pembahasan (kunci, bobot TKP) setelah mengumpulkan
+  showReview        Boolean   @default(false)
+  scoringMode       ScoringMode @default(STANDARD)
+  /// Kode formasi pada Regulasi SKD (mis. "umum", "cumlaude"); null = formasi pertama/bawaan
+  skdFormasi        String?
   /// Terbuka untuk semua peserta aktif (bila false: hanya kelompok terpilih)
   openToAll         Boolean   @default(false)
   token             String?
@@ -391,6 +427,8 @@ model ExamQuestion {
   order     Int          @default(0)
   /// Asal soal di bank (informasi saja)
   sourceId  String?
+  subtes     Subtes?
+  pembahasan String?
 
   examId String
   exam   Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
@@ -432,6 +470,8 @@ model Attempt {
   lastSavedAt      DateTime?
   deviceTokenHash  String?
   autoSubmitReason String?
+  /// Rekap SKD (scoringMode SKD_CPNS): { TWK, TIU, TKP, total, max, passTWK, passTIU, passTKP, passed }
+  skdResult        Json?
   /// Dikumpulkan setelah tenggat (Exam.dueAt)
   isLate           Boolean          @default(false)
   /// Jawaban teks untuk jenis Tugas (ASSIGNMENT)
@@ -758,6 +798,35 @@ model MaterialComment {
 
   @@index([materialId, createdAt])
   @@map("material_comments")
+}
+
+// -----------------------------------------------------------------------------
+//  KUPON LOGIN — mode login kedua: peserta masuk dengan kode yang dibuat admin
+//
+//  Satu kupon = satu peserta. Pemakaian pertama membuat akun PESERTA yang terikat
+//  ke kupon; pemakaian berikutnya masuk ke akun yang sama (kode = kredensial).
+// -----------------------------------------------------------------------------
+
+model LoginCoupon {
+  id          String    @id @default(cuid())
+  /// HURUF BESAR "XXXXX-XXXXX", alfabet tanpa 0/O/1/I/L (lihat src/lib/auth/coupon.ts)
+  code        String    @unique
+  /// Label batch untuk pengelompokan & ekspor, mis. "Tryout Gelombang 1"
+  batch       String
+  /// Pemakai otomatis menjadi anggota kelompok ini (akses ujian kelompok)
+  groupId     String?
+  group       Group?    @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  /// Kupon & akun pemakainya tidak bisa dipakai setelah waktu ini
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  userId      String?   @unique
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  redeemedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([batch])
+  @@map("login_coupons")
 }
 
 model PasswordResetToken {

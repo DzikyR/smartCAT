@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react"
+import { Fragment, useCallback, useEffect, useRef, useState, useTransition } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   AlertCircle,
@@ -26,18 +27,22 @@ import type { QuizAnswers } from "@/lib/exam/grading"
 import type { ExamRule } from "@/lib/exam/rules"
 import { cn } from "@/lib/utils"
 import { ExamRulesList } from "@/components/exam/exam-rules"
+import { RichContent } from "@/components/question/rich-content"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { LogoutButton } from "@/components/shell/sidebar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 
 type Question = {
   id: string
-  type: "MULTIPLE_CHOICE" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY"
+  type: "MULTIPLE_CHOICE" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY" | "PG_TKP"
+  /** Sudah disanitasi di server (question-cache) — boleh memuat <svg> */
   prompt: string
   options: { id: string; text: string }[] | null
   points: number
+  subtes?: "TWK" | "TIU" | "TKP" | null
 }
 
 type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: Date } | { kind: "error"; message: string }
@@ -57,9 +62,10 @@ const AUTOSAVE_JITTER_MS = 5_000
 const VIOLATION_DEBOUNCE_MS = 1500
 /** Jeda setelah dialog "Tinggalkan situs?" dibatalkan sebelum pelanggaran dihitung lagi. */
 const UNLOAD_CANCEL_MS = 1000
-const TYPE_NAME: Record<Question["type"], string> = { MULTIPLE_CHOICE: "Pilihan ganda", TRUE_FALSE: "Benar/Salah", SHORT_ANSWER: "Isian singkat", ESSAY: "Esai" }
+const TYPE_NAME: Record<Question["type"], string> = { MULTIPLE_CHOICE: "Pilihan ganda", TRUE_FALSE: "Benar/Salah", SHORT_ANSWER: "Isian singkat", ESSAY: "Esai", PG_TKP: "Pilihan ganda" }
+const SUBTES_TINT: Record<string, string> = { TWK: "bg-tint-sky text-tint-sky-fg", TIU: "bg-tint-violet text-tint-violet-fg", TKP: "bg-tint-green text-tint-green-fg" }
 
-const storageKey = (id: string) => `smarttest:exam:${id}`
+const storageKey = (id: string) => `smartcat:exam:${id}`
 const timeOf = (d: Date) => d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
 
 function loadLocal(id: string): { answers: QuizAnswers; flagged: string[] } | null {
@@ -390,14 +396,21 @@ export function ExamRunner({
 
   const panel = (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-5 gap-1.5" role="list" aria-label="Nomor soal">
+      <div className="grid max-h-[50svh] grid-cols-5 gap-1.5 overflow-y-auto p-1" role="list" aria-label="Nomor soal">
         {questions.map((item, i) => {
           const isFlagged = flagged.includes(item.id)
           const answered = isAnswered(item)
           const here = i >= from && i < from + size
+          // Judul blok subtes (SKD: TWK 1–30, TIU 31–65, TKP 66–110) di panel nomor.
+          const blockStart = !!item.subtes && item.subtes !== questions[i - 1]?.subtes
           return (
+            <Fragment key={item.id}>
+            {blockStart && (
+              <p role="presentation" className={cn("col-span-5 mt-1 rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide", SUBTES_TINT[item.subtes!])}>
+                {item.subtes}
+              </p>
+            )}
             <button
-              key={item.id}
               type="button"
               role="listitem"
               onClick={() => {
@@ -415,6 +428,7 @@ export function ExamRunner({
               {i + 1}
               {isFlagged && answered && <span className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-primary" aria-hidden />}
             </button>
+            </Fragment>
           )
         })}
       </div>
@@ -453,6 +467,14 @@ export function ExamRunner({
             <Button onClick={enterFullscreen} size="lg" className="rounded-xl">
               <Maximize aria-hidden /> Masuk layar penuh
             </Button>
+            {/* Lapisan ini menutupi seluruh halaman (termasuk menu akun) — sediakan jalan keluar. */}
+            <div className="mt-2 flex flex-wrap justify-center gap-2 text-sm">
+              <Link href="/ujian" className={buttonVariants({ variant: "outline", size: "sm", className: "rounded-lg" })}>
+                <ChevronLeft aria-hidden /> Kembali ke daftar ujian
+              </Link>
+              <LogoutButton className="py-1.5" />
+            </div>
+            <p className="text-xs text-muted-foreground">Waktu ujian tetap berjalan; jawaban yang sudah tersimpan tidak hilang.</p>
           </div>
         </div>
       )}
@@ -530,7 +552,7 @@ export function ExamRunner({
         <div className="flex flex-col gap-4">
           {shown.map((q, k) => {
             const i = from + k
-            const choices = q.type === "TRUE_FALSE" ? TF_OPTIONS : q.type === "MULTIPLE_CHOICE" ? (q.options ?? []) : null
+            const choices = q.type === "TRUE_FALSE" ? TF_OPTIONS : q.type === "MULTIPLE_CHOICE" || q.type === "PG_TKP" ? (q.options ?? []) : null
             const isFlagged = flagged.includes(q.id)
             return (
               <section key={q.id} id={`q-${q.id}`} className="flex scroll-mt-32 flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border/60" aria-labelledby={`h-${q.id}`}>
@@ -539,12 +561,14 @@ export function ExamRunner({
                     <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs text-primary-foreground tabular-nums">{i + 1}</span>
                     <span className="text-muted-foreground">dari {questions.length}</span>
                   </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {TYPE_NAME[q.type]} · {q.points} poin
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {q.subtes && <span className={cn("rounded-md px-2 py-0.5 font-bold", SUBTES_TINT[q.subtes])}>{q.subtes}</span>}
+                    {/* Ala CAT BKN: TKP tidak menampilkan bobot; poin hanya untuk soal umum */}
+                    {q.subtes ? TYPE_NAME[q.type] : `${TYPE_NAME[q.type]} · ${q.points} poin`}
                   </span>
                 </header>
                 <div className={cn("flex flex-col gap-4 p-5", FONT_SIZES[fontSize])}>
-                  <p className="leading-relaxed whitespace-pre-wrap">{q.prompt}</p>
+                  <RichContent text={q.prompt} />
                   {choices && (
                     <div className="flex flex-col gap-2" role="radiogroup" aria-labelledby={`h-${q.id}`}>
                       {choices.map((o, j) => {
@@ -558,7 +582,7 @@ export function ExamRunner({
                             >
                               {String.fromCharCode(65 + j)}
                             </span>
-                            <span className="pt-0.5">{o.text}</span>
+                            <RichContent text={o.text} className="min-w-0 flex-1 pt-0.5" />
                           </label>
                         )
                       })}

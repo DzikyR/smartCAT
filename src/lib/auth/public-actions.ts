@@ -30,7 +30,8 @@ const registerSchema = z.object({
 
 export async function registerAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   if (await getCurrentUser()) redirect(HOME)
-  if (!(await getAuthSettings()).registrationOpen) return fail("Pendaftaran akun baru sedang ditutup. Hubungi admin.")
+  const authSettings = await getAuthSettings()
+  if (!authSettings.registrationOpen) return fail("Pendaftaran akun baru sedang ditutup. Hubungi admin.")
   // Honeypot: field tersembunyi yang hanya diisi bot.
   if (String(formData.get("website") ?? "")) return fail("Pendaftaran gagal. Coba lagi.")
 
@@ -48,12 +49,17 @@ export async function registerAction(_prev: ActionResult, formData: FormData): P
   if (!rateLimit(`register:${ip}`, 5, 60 * 60 * 1000).ok) return fail("Terlalu banyak pendaftaran dari jaringan Anda. Coba lagi nanti.")
 
   try {
-    const user = await db.user.create({ data: { name, email: parsed.data.email, role: "PESERTA", passwordHash: await hashPassword(password) }, select: { id: true } })
-    await audit("USER_REGISTERED", { userId: user.id, entity: "User", entityId: user.id, metadata: { provider: "credentials" } })
+    // Mode 1: bila verifikasi admin diwajibkan, akun baru menunggu disetujui (approvedAt null).
+    const user = await db.user.create({
+      data: { name, email: parsed.data.email, role: "PESERTA", passwordHash: await hashPassword(password), approvedAt: authSettings.requireApproval ? null : new Date() },
+      select: { id: true },
+    })
+    await audit("USER_REGISTERED", { userId: user.id, entity: "User", entityId: user.id, metadata: { provider: "credentials", pending: authSettings.requireApproval } })
   } catch (e) {
     if (prismaCode(e) === "P2002") return fail("Email sudah terdaftar. Silakan masuk, atau gunakan Lupa password.", { email: "Sudah terdaftar" })
     throw e
   }
+  if (authSettings.requireApproval) redirect("/login?registered=pending")
   await signIn("credentials", { identifier: parsed.data.email, password, redirect: false })
   redirect(HOME)
 }

@@ -206,14 +206,14 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
     check("Peserta melihat nilai di Hasil Ujian", page.includes("E2E Kuis Struktur Data") && page.includes("90"))
 
     // ---------- Admin: pengguna & kelompok ----------
-    r = await act(admin, "/admin/pengguna", U, "createUser", [PREV, form({ name: "E2E Peserta Baru", email: "e2e.baru@smarttest.local", username: "e2e9001", role: "PESERTA", groupId: ifa.id })])
+    r = await act(admin, "/admin/pengguna", U, "createUser", [PREV, form({ name: "E2E Peserta Baru", email: "e2e.baru@smartcat.local", username: "e2e9001", role: "PESERTA", groupId: ifa.id })])
     check("Admin membuat peserta → password sementara dikembalikan", r?.ok && typeof r.data?.password === "string" && r.data.password.length >= 10, JSON.stringify(r))
-    r = await act(admin, "/admin/pengguna", U, "createUser", [PREV, form({ name: "E2E Super", email: "e2e.super@smarttest.local", role: "SUPER_ADMIN" })])
+    r = await act(admin, "/admin/pengguna", U, "createUser", [PREV, form({ name: "E2E Super", email: "e2e.super@smartcat.local", role: "SUPER_ADMIN" })])
     check("Admin tidak bisa membuat Super Admin", r?.ok === false)
     const uw = new ExcelJS.Workbook(); const us = uw.addWorksheet("Pengguna")
     us.addRow(["Nama", "Email", "Username/NIM", "Role", "Kelompok"])
-    us.addRow(["E2E Impor Satu", "e2e.imp1@smarttest.local", "e2e9101", "Peserta", "IF-1A"])
-    us.addRow(["E2E Impor Dua", "e2e.imp2@smarttest.local", "e2e9102", "Peserta", "Tidak Ada"])
+    us.addRow(["E2E Impor Satu", "e2e.imp1@smartcat.local", "e2e9101", "Peserta", "IF-1A"])
+    us.addRow(["E2E Impor Dua", "e2e.imp2@smartcat.local", "e2e9102", "Peserta", "Tidak Ada"])
     const ufile = new File([await uw.xlsx.writeBuffer()], "pengguna.xlsx")
     r = await act(admin, "/admin/pengguna", U, "importUsers", [PREV, form({ file: ufile })])
     check("Impor pengguna Excel: 1 dibuat, 1 ditolak (kelompok tidak ada)", r?.ok && r.data?.accounts?.length === 1 && r.data.errors.length === 1, JSON.stringify(r))
@@ -269,7 +269,7 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
     else {
       siteTouched = true
       r = await act(admin, "/admin/situs", S, "saveTheme", [{ light: { primary: "#0f766e" }, dark: {} }])
-      check("Admin memanggil aksi tema langsung → ditolak", r?.ok !== true && !(await one(`select 1 from site_settings`)), JSON.stringify(r))
+      check("Admin memanggil aksi tema langsung → ditolak", r?.ok !== true && !(await one(`select 1 from site_settings where key = 'theme'`)), JSON.stringify(r))
       r = await act(sa, "/admin/situs", S, "saveTheme", [{ light: { primary: "red}body{display:none" }, dark: {} }])
       check("Warna berisi CSS injection → ditolak", r?.ok === false, JSON.stringify(r))
       r = await act(sa, "/admin/situs", S, "saveTheme", [{ light: { primary: "#0F766E" }, dark: { background: "#0b1120" } }])
@@ -306,15 +306,17 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
       await act(sa, "/admin/situs", S, "deleteBrandAsset", ["FAVICON"])
       await act(sa, "/admin/situs", S, "saveTexts", [{ "app.name": "", "login.title": "", "nav.bank-soal": "" }])
       login = await html(null, "/login")
-      check("Kembalikan bawaan → tanpa CSS tema, logo/teks bawaan", r?.ok && !login.includes('id="site-theme"') && !login.includes("/branding/") && login.includes("<title>Masuk · SmartTest</title>"))
+      check("Kembalikan bawaan → tanpa CSS tema, logo/teks bawaan", r?.ok && !login.includes('id="site-theme"') && !login.includes("/branding/") && login.includes("<title>Masuk · SmartCAT</title>"))
       siteTouched = false
     }
 
     // ---------- Akun: daftar, lupa password, akun massal, hapus massal ----------
     authBefore = (await one(`select value from site_settings where key='auth'`))?.value ?? null
     await act(sa, "/admin/fitur", F, "setAuthSetting", ["registrationOpen", true])
+    // Alur SmartTest: daftar mandiri langsung masuk (verifikasi admin SmartCAT diuji di e2e-skd.test.cjs).
+    await act(sa, "/admin/fitur", F, "setAuthSetting", ["requireApproval", false])
     const sessionOf = async (jar) => (await (await fetch(`${BASE}/api/auth/session`, { headers: { cookie: jar.header } })).json())?.user ?? null
-    const NEW = { name: "E2E Pendaftar", email: "e2e.daftar@smarttest.local", password: "Kuat12345abc" }
+    const NEW = { name: "E2E Pendaftar", email: "e2e.daftar@smartcat.local", password: "Kuat12345abc" }
     let guest = new Jar()
     r = await act(guest, "/daftar", R, "registerAction", [PREV, form({ ...NEW, password: "pendek1", confirm: "pendek1" })])
     check("Daftar: password lemah → ditolak per field", r?.ok === false && !!r.fieldErrors?.password, JSON.stringify(r))
@@ -330,7 +332,7 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
 
     r = await act(sa, "/admin/fitur", F, "setAuthSetting", ["registrationOpen", false])
     const closedLogin = await html(null, "/login")
-    const rc = await act(new Jar(), "/daftar", R, "registerAction", [PREV, form({ name: "E2E Tutup", email: "e2e.tutup@smarttest.local", password: NEW.password, confirm: NEW.password })])
+    const rc = await act(new Jar(), "/daftar", R, "registerAction", [PREV, form({ name: "E2E Tutup", email: "e2e.tutup@smartcat.local", password: NEW.password, confirm: NEW.password })])
     check("Pendaftaran ditutup Super Admin → form & aksi ditolak, tautan Daftar hilang", r?.ok && rc?.ok === false && /ditutup/.test(rc.error) && !closedLogin.includes('href="/daftar"') && (await html(null, "/daftar")).includes("sedang ditutup"), JSON.stringify(rc))
     r = await act(admin, "/admin/fitur", F, "setAuthSetting", ["registrationOpen", true])
     check("Admin (bukan Super Admin) mengubah akses publik → ditolak", r?.ok !== true && (await one(`select value from site_settings where key='auth'`))?.value?.registrationOpen === false)
@@ -347,12 +349,12 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
       return null
     }
     let since = Date.now()
-    const rUnknown = await act(new Jar(), "/lupa-password", R, "requestPasswordReset", [PREV, form({ email: "tidak.ada@smarttest.local" })])
+    const rUnknown = await act(new Jar(), "/lupa-password", R, "requestPasswordReset", [PREV, form({ email: "tidak.ada@smartcat.local" })])
     r = await act(new Jar(), "/lupa-password", R, "requestPasswordReset", [PREV, form({ email: NEW.email.toUpperCase() })])
     check("Lupa password: email terdaftar & tidak terdaftar → pesan identik", r?.ok && rUnknown?.ok && r.message === rUnknown.message, JSON.stringify([r, rUnknown]))
     let mail = await mailTo(NEW.email, since)
     const token = mail?.text.match(/reset-password\?token=([A-Za-z0-9_-]{43})/)?.[1]
-    check("Email reset terkirim berisi tautan ber-token (origin dari AUTH_URL)", !!token && mail.text.includes(`${new URL(process.env.AUTH_URL || "http://localhost:3000").origin}/reset-password?token=`) && !(await mailTo("tidak.ada@smarttest.local", since)), mail?.text)
+    check("Email reset terkirim berisi tautan ber-token (origin dari AUTH_URL)", !!token && mail.text.includes(`${new URL(process.env.AUTH_URL || "http://localhost:3000").origin}/reset-password?token=`) && !(await mailTo("tidak.ada@smartcat.local", since)), mail?.text)
     check("Token disimpan sebagai hash, bukan token asli", !(await one(`select 1 from password_reset_tokens where "tokenHash"=$1`, [token])) && !!(await one(`select 1 from password_reset_tokens where "userId"=$1 and "usedAt" is null`, [regUser.id])))
     check("Halaman reset: token salah → ditolak, token benar → form untuk email itu", (await html(null, "/reset-password?token=" + "x".repeat(43))).includes("tidak valid") && (await html(null, `/reset-password?token=${token}`)).includes(NEW.email))
     r = await act(new Jar(), "/reset-password", R, "resetPasswordWithToken", [token, PREV, form({ password: "lemah", confirm: "lemah" })])
@@ -781,7 +783,7 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
     check("Bukan pemilik menambah co-teacher → ditolak", r?.ok === false, JSON.stringify(r))
     r = await act(rina, `/kelas/${cls.id}`, KL, "addCoTeacher", [cls.id, PREV, form({ identifier: "2401001" })])
     check("Peserta tidak bisa dijadikan co-teacher", r?.ok === false && !!r.fieldErrors?.identifier, JSON.stringify(r))
-    r = await act(rina, `/kelas/${cls.id}`, KL, "addCoTeacher", [cls.id, PREV, form({ identifier: "BUDI@smarttest.local" })])
+    r = await act(rina, `/kelas/${cls.id}`, KL, "addCoTeacher", [cls.id, PREV, form({ identifier: "BUDI@smartcat.local" })])
     check("Pemilik menambah co-teacher (email, tidak peka huruf besar) → co-teacher bisa membuka & mengelola kelas", r?.ok && (await html(budi, `/kelas/${cls.id}`)).includes(CLS.name) && (await act(budi, `/kelas/${cls.id}`, KL, "setClassCodeEnabled", [cls.id, true]))?.ok !== undefined, JSON.stringify(r))
     check("Co-teacher tidak bisa menambah pengajar lain", (await act(budi, `/kelas/${cls.id}`, KL, "addCoTeacher", [cls.id, PREV, form({ identifier: "admin" })]))?.ok === false)
     check("Mahasiswa melihat co-teacher di daftar pengajar", (await html(p1, `/kelas/${cls.id}?tab=anggota`)).includes("Budi Hartono"))
@@ -829,6 +831,7 @@ const K = "ujian-kelola/actions", B = "bank-soal/actions", P = "(app)/ujian/acti
       await act(sa, "/admin/fitur", F, "resetFeature", ["kelas.gabung"])
       await act(sa, "/admin/fitur", F, "resetFeature", ["sesi.gabung"])
       await act(sa, "/admin/fitur", F, "setAuthSetting", ["registrationOpen", authBefore?.registrationOpen ?? true])
+      await act(sa, "/admin/fitur", F, "setAuthSetting", ["requireApproval", authBefore?.requireApproval ?? true])
       if (!authBefore) await pg.query(`delete from site_settings where key='auth'`) // nilai = bawaan, cache tetap konsisten
     }
     await pg.query(`delete from users where username like 'e2egen%'`)

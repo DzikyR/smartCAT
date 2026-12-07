@@ -6,6 +6,9 @@ import { getManagedExam } from "@/lib/data/access"
 import { loadExamReport } from "@/lib/data/exam-report"
 import { formatDateTime } from "@/lib/format"
 import { examLabel } from "@/lib/labels"
+import { plainText } from "@/lib/exam/rich-text"
+import { describeFormasi, formasiOf } from "@/lib/exam/skd"
+import { getSkdRegulation } from "@/lib/exam/regulation"
 
 /** Ekspor rekap nilai ujian ke Excel: sheet Nilai + sheet Analisis Butir. */
 export async function GET(_request: Request, { params }: RouteContext<"/ujian-kelola/[id]/ekspor">) {
@@ -18,12 +21,16 @@ export async function GET(_request: Request, { params }: RouteContext<"/ujian-ke
   const report = await loadExamReport(exam)
 
   const wb = new ExcelJS.Workbook()
-  wb.creator = "SmartTest"
+  wb.creator = "SmartCAT"
   const ws = wb.addWorksheet("Nilai")
   ws.addRow([`${examLabel(exam)} — ${exam.title}`]).font = { bold: true, size: 13 }
-  ws.addRow([`${exam.subject.code} · ${exam.subject.name} · durasi ${exam.durationMinutes} menit`])
+  const regulation = exam.scoringMode === "SKD_CPNS" ? await getSkdRegulation() : null
+  const formasi = regulation ? formasiOf(regulation, exam.skdFormasi) : null
+  ws.addRow([
+    `${exam.subject.code} · ${exam.subject.name} · durasi ${exam.durationMinutes} menit${formasi ? ` · ${formasi.name}: ${describeFormasi(formasi)} (${regulation!.dasarHukum})` : ""}`,
+  ])
   ws.addRow([])
-  const header = ws.addRow(["No", "Nama", "Username/NIM", "Email", "Status", "Percobaan", "Nilai terbaik", ...(exam.passingScore !== null ? ["Lulus"] : []), "Keluar halaman", "Dikumpulkan", "Terlambat"])
+  const header = ws.addRow(["No", "Nama", "Username/NIM", "Email", "Status", "Percobaan", "Nilai terbaik", ...(exam.scoringMode === "SKD_CPNS" ? ["TWK", "TIU", "TKP", "Total SKD", "Lulus NAB"] : exam.passingScore !== null ? ["Lulus"] : []), "Keluar halaman", "Dikumpulkan", "Terlambat"])
   header.font = { bold: true, color: { argb: "FFFFFFFF" } }
   header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF5B4FE9" } }
   report.rows.forEach((r, i) => {
@@ -36,7 +43,13 @@ export async function GET(_request: Request, { params }: RouteContext<"/ujian-ke
       status,
       r.attempts,
       r.best ?? "",
-      ...(exam.passingScore !== null ? [r.passed === null ? "" : r.passed ? "Ya" : "Tidak"] : []),
+      ...(exam.scoringMode === "SKD_CPNS"
+        ? r.skd
+          ? [r.skd.TWK, r.skd.TIU, r.skd.TKP, r.skd.total, r.skd.passed ? "Ya" : "Tidak"]
+          : ["", "", "", "", ""]
+        : exam.passingScore !== null
+          ? [r.passed === null ? "" : r.passed ? "Ya" : "Tidak"]
+          : []),
       r.leaveCount,
       r.latest ? formatDateTime(r.latest.submittedAt) : "",
       r.latest?.isLate ? "Ya" : "",
@@ -47,7 +60,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/ujian-ke
   const items = wb.addWorksheet("Analisis Butir")
   const ih = items.addRow(["No", "Soal", "Jenis", "Poin", "Jawaban masuk", "% poin penuh"])
   ih.font = { bold: true }
-  report.items.forEach((q, i) => items.addRow([i + 1, q.prompt, q.type, q.points, q.responses, q.correctRate ?? ""]))
+  report.items.forEach((q, i) => items.addRow([i + 1, plainText(q.prompt), q.type, q.points, q.responses, q.correctRate ?? ""]))
   items.getColumn(2).width = 70
   items.getColumn(2).alignment = { wrapText: true, vertical: "top" }
 

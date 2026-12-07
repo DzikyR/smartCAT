@@ -15,8 +15,10 @@ export type QuestionDefaults = {
   order?: number
   topic?: string | null
   difficulty?: number
+  subtes?: "TWK" | "TIU" | "TKP" | null
+  pembahasan?: string | null
   options: { id: string; text: string }[] | null
-  answerKey: { optionId?: string; value?: boolean; accepted?: string[] } | null
+  answerKey: { optionId?: string; value?: boolean; accepted?: string[]; scores?: Record<string, number> } | null
 }
 
 export function DifficultySelect({ defaultValue, allowAny }: { defaultValue?: number; allowAny?: boolean }) {
@@ -37,6 +39,7 @@ export function DifficultySelect({ defaultValue, allowAny }: { defaultValue?: nu
 /** Isian satu soal. `bank` = Bank Soal (topik & kesulitan); selain itu soal ujian (urutan). */
 export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: QuestionDefaults; nextOrder?: number; bank?: boolean }) {
   const [type, setType] = useState<QuestionType>(defaults?.type ?? "MULTIPLE_CHOICE")
+  const [subtes, setSubtes] = useState<string>(defaults?.subtes ?? "")
   const options = defaults?.options ?? []
   const correctIndex = options.findIndex((o) => o.id === defaults?.answerKey?.optionId)
 
@@ -44,7 +47,15 @@ export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: Q
     <>
       <div className={bank ? "grid gap-4 sm:grid-cols-[2fr_1fr]" : "grid gap-4 sm:grid-cols-[2fr_1fr_1fr]"}>
         <FormField name="type" label="Jenis soal">
-          <NativeSelect id="type" name="type" value={type} onChange={(e) => setType(e.target.value as QuestionType)}>
+          <NativeSelect
+            id="type"
+            name="type"
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value as QuestionType)
+              if (e.target.value === "PG_TKP") setSubtes("TKP")
+            }}
+          >
             {(Object.keys(QUESTION_TYPE_LABEL) as QuestionType[]).map((t) => (
               <option key={t} value={t}>
                 {QUESTION_TYPE_LABEL[t]}
@@ -53,7 +64,7 @@ export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: Q
           </NativeSelect>
         </FormField>
         <FormField name="points" label="Poin">
-          <Input id="points" name="points" type="number" inputMode="decimal" min={0.5} max={100} step="any" defaultValue={defaults?.points ?? 1} />
+          <Input id="points" name="points" type="number" inputMode="decimal" min={0.5} max={100} step="any" defaultValue={defaults?.points ?? (subtes ? 5 : 1)} key={subtes ? "skd" : "umum"} />
         </FormField>
         {!bank && (
           <FormField name="order" label="Urutan">
@@ -69,9 +80,53 @@ export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: Q
           <DifficultySelect defaultValue={defaults?.difficulty} />
         </div>
       )}
-      <FormField name="prompt" label="Pertanyaan">
-        <Textarea id="prompt" name="prompt" defaultValue={defaults?.prompt} rows={3} maxLength={5000} required />
+      <FormField name="subtes" label="Subtes SKD" hint="TWK/TIU: pilihan ganda, benar = 5. TKP: PG berbobot 1–5. Kosong = soal umum.">
+        <NativeSelect
+          id="subtes"
+          name="subtes"
+          value={subtes}
+          onChange={(e) => {
+            setSubtes(e.target.value)
+            if (e.target.value === "TKP") setType("PG_TKP")
+            else if (type === "PG_TKP") setType("MULTIPLE_CHOICE")
+          }}
+        >
+          <option value="">— Soal umum (non-CPNS) —</option>
+          <option value="TWK">TWK — Tes Wawasan Kebangsaan</option>
+          <option value="TIU">TIU — Tes Intelegensia Umum</option>
+          <option value="TKP">TKP — Tes Karakteristik Pribadi</option>
+        </NativeSelect>
       </FormField>
+      <FormField name="prompt" label="Pertanyaan" hint={'Soal figural: tempel kode <svg viewBox="…">…</svg>; disanitasi otomatis saat disimpan.'}>
+        <Textarea id="prompt" name="prompt" defaultValue={defaults?.prompt} rows={4} maxLength={40_000} required />
+      </FormField>
+
+      {type === "PG_TKP" && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium">Pilihan jawaban & bobot TKP</legend>
+          <p className="-mt-1 mb-1 text-xs text-muted-foreground">Isi 5 pilihan (A–E). Beri bobot 1–5, tiap nilai dipakai tepat satu kali (5 = paling tepat).</p>
+          {Array.from({ length: 5 }, (_, i) => {
+            const opt = options[i]
+            return (
+              <div key={i} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-4 text-sm font-medium text-muted-foreground">{String.fromCharCode(65 + i)}</span>
+                  <Input name={`option_${i}`} defaultValue={opt?.text ?? ""} maxLength={12_000} aria-label={`Pilihan ${String.fromCharCode(65 + i)}`} />
+                  <NativeSelect name={`score_${i}`} defaultValue={String((opt && defaults?.answerKey?.scores?.[opt.id]) ?? 5 - i)} className="w-20 shrink-0" aria-label={`Bobot pilihan ${String.fromCharCode(65 + i)}`}>
+                    {[5, 4, 3, 2, 1].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <FieldError name={`option_${i}`} />
+              </div>
+            )
+          })}
+          <FieldError name="options" />
+        </fieldset>
+      )}
 
       {type === "MULTIPLE_CHOICE" && (
         <fieldset className="flex flex-col gap-2">
@@ -89,7 +144,7 @@ export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: Q
                   aria-label={`Pilihan ${String.fromCharCode(65 + i)} benar`}
                 />
                 <span className="w-4 text-sm font-medium text-muted-foreground">{String.fromCharCode(65 + i)}</span>
-                <Input name={`option_${i}`} defaultValue={options[i]?.text ?? ""} maxLength={500} aria-label={`Pilihan ${String.fromCharCode(65 + i)}`} />
+                <Input name={`option_${i}`} defaultValue={options[i]?.text ?? ""} maxLength={12_000} aria-label={`Pilihan ${String.fromCharCode(65 + i)}`} />
               </div>
               <FieldError name={`option_${i}`} />
             </div>
@@ -129,6 +184,10 @@ export function QuestionFields({ defaults, nextOrder = 0, bank }: { defaults?: Q
       )}
 
       {type === "ESSAY" && <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">Soal esai dinilai manual oleh dosen/admin setelah ujian dikumpulkan.</p>}
+
+      <FormField name="pembahasan" label="Pembahasan (opsional)" hint="Tampil di halaman pembahasan peserta bila diizinkan. Boleh memuat <svg>.">
+        <Textarea id="pembahasan" name="pembahasan" defaultValue={defaults?.pembahasan ?? ""} rows={3} maxLength={40_000} />
+      </FormField>
     </>
   )
 }

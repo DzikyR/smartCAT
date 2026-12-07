@@ -6,9 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Switch } from "@/components/ui/switch"
 import { setAuthSetting } from "./actions"
 
-type Settings = { registrationOpen: boolean; googleLogin: boolean }
+type Settings = { registrationOpen: boolean; googleLogin: boolean; requireApproval: boolean; couponLogin: boolean }
 
-/** Saklar akses publik (tamu belum login): pendaftaran mandiri & masuk dengan Google. */
+/** Saklar akses publik (tamu belum login): pendaftaran, Google, verifikasi admin, dan login kupon. */
 export function PublicAccess({ settings, googleConfigured }: { settings: Settings; googleConfigured: boolean }) {
   const [state, setState] = useOptimistic(settings, (s, change: Partial<Settings>) => ({ ...s, ...change }))
   const [, startTransition] = useTransition()
@@ -28,6 +28,16 @@ export function PublicAccess({ settings, googleConfigured }: { settings: Setting
       title: "Masuk dengan Google",
       hint: googleConfigured ? "Tombol “Masuk dengan Google” di halaman masuk." : "Belum dikonfigurasi — isi AUTH_GOOGLE_ID & AUTH_GOOGLE_SECRET di .env server.",
       disabled: !googleConfigured,
+    },
+    {
+      key: "requireApproval",
+      title: "Wajib verifikasi admin (Mode 1)",
+      hint: "Akun peserta yang mendaftar sendiri atau masuk pertama kali dengan Google baru bisa masuk setelah disetujui Admin di menu Pengguna.",
+    },
+    {
+      key: "couponLogin",
+      title: "Login dengan kode kupon (Mode 2)",
+      hint: "Peserta masuk memakai kode kupon yang dibuat Admin di menu Kupon Login.",
     },
   ]
 

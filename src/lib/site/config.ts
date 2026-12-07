@@ -56,9 +56,12 @@ async function loadTexts(): Promise<Texts> {
   return mergeTexts(Object.fromEntries(rows.map((r) => [r.key, r.value])))
 }
 
-/** Akses publik yang diatur Super Admin. Bawaan: pendaftaran & login Google dibuka. */
-export type AuthSettings = { registrationOpen: boolean; googleLogin: boolean }
-const DEFAULT_AUTH: AuthSettings = { registrationOpen: true, googleLogin: true }
+/**
+ * Akses publik yang diatur Super Admin. Bawaan: pendaftaran & login Google dibuka,
+ * akun peserta baru (daftar mandiri/Google) wajib diverifikasi admin, login kupon aktif.
+ */
+export type AuthSettings = { registrationOpen: boolean; googleLogin: boolean; requireApproval: boolean; couponLogin: boolean }
+const DEFAULT_AUTH: AuthSettings = { registrationOpen: true, googleLogin: true, requireApproval: true, couponLogin: true }
 
 async function loadAuthSettings(): Promise<AuthSettings> {
   "use cache"
@@ -66,7 +69,12 @@ async function loadAuthSettings(): Promise<AuthSettings> {
   cacheTag(SITE_TAGS.auth)
   const row = await db.siteSetting.findUnique({ where: { key: "auth" }, select: { value: true } })
   const v = (row?.value ?? {}) as Partial<AuthSettings>
-  return { registrationOpen: v.registrationOpen ?? DEFAULT_AUTH.registrationOpen, googleLogin: v.googleLogin ?? DEFAULT_AUTH.googleLogin }
+  return {
+    registrationOpen: v.registrationOpen ?? DEFAULT_AUTH.registrationOpen,
+    googleLogin: v.googleLogin ?? DEFAULT_AUTH.googleLogin,
+    requireApproval: v.requireApproval ?? DEFAULT_AUTH.requireApproval,
+    couponLogin: v.couponLogin ?? DEFAULT_AUTH.couponLogin,
+  }
 }
 
 /** Kredensial Google OAuth tersedia di environment. */
@@ -84,5 +92,5 @@ export const getTexts = cache(() => withFallback(loadTexts, DEFAULT_TEXTS, "teks
 /** Nama + logo untuk komponen Logo. */
 export async function getBrand(): Promise<Brand> {
   const [t, b] = await Promise.all([getTexts(), getBranding()])
-  return { name: t["app.name"], logoLight: b.logoLight, logoDark: b.logoDark }
+  return { name: t["app.name"], subtitle: t["app.subtitle"], logoLight: b.logoLight, logoDark: b.logoDark }
 }

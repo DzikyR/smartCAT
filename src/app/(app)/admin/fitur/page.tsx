@@ -45,7 +45,10 @@ export default async function FeaturesPage() {
         title="Kontrol Fitur"
         description="Aktifkan atau nonaktifkan fitur per role. Perubahan berlaku seketika pada permintaan berikutnya: menu & tombol disembunyikan, halaman dan aksinya ditolak. Super Admin selalu memiliki akses penuh."
       />
-      <PublicAccess settings={{ registrationOpen: auth.registrationOpen, googleLogin: savedGoogle }} googleConfigured={googleConfigured()} />
+      <PublicAccess
+        settings={{ registrationOpen: auth.registrationOpen, googleLogin: savedGoogle, requireApproval: auth.requireApproval, couponLogin: auth.couponLogin }}
+        googleConfigured={googleConfigured()}
+      />
       <FeatureMatrix rows={rows} runningAttempts={runningAttempts} />
     </div>
   )

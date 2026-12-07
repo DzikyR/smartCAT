@@ -1,10 +1,10 @@
 import Image from "next/image"
 import Link from "next/link"
-import { GraduationCap } from "lucide-react"
+import { MonitorCheck } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { Brand } from "@/lib/site/branding"
 
-/** "SmartTest" → Smart<primary>Test</primary>; nama lain ditampilkan apa adanya. */
+/** "SmartCAT" → Smart<primary>CAT</primary>; nama lain ditampilkan apa adanya. */
 export function BrandName({ name }: { name: string }) {
   const m = name.match(/^([A-Z][a-z0-9]+)([A-Z]\w*)$/)
   return m ? (
@@ -47,9 +47,12 @@ export function Logo({ brand, href = "/dashboard", inverse, className }: { brand
     return (
       <Link href={href} className={cn("flex items-center gap-3", className)}>
         <span className="flex size-11 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
-          <GraduationCap className="size-6" aria-hidden />
+          <MonitorCheck className="size-6" aria-hidden />
         </span>
-        <span className="text-2xl font-bold tracking-tight">{brand.name}</span>
+        <span className="flex flex-col">
+          <span className="text-2xl font-bold tracking-tight">{brand.name}</span>
+          {brand.subtitle && <span className="text-xs font-medium opacity-80">{brand.subtitle}</span>}
+        </span>
       </Link>
     )
   }
@@ -57,10 +60,13 @@ export function Logo({ brand, href = "/dashboard", inverse, className }: { brand
   return (
     <Link href={href} className={cn("flex items-center gap-2.5", className)}>
       <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/30">
-        <GraduationCap className="size-5" aria-hidden />
+        <MonitorCheck className="size-5" aria-hidden />
       </span>
-      <span className="text-lg font-bold tracking-tight">
-        <BrandName name={brand.name} />
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="text-lg font-bold tracking-tight">
+          <BrandName name={brand.name} />
+        </span>
+        {brand.subtitle && <span className="truncate text-[10px] font-medium text-muted-foreground">{brand.subtitle}</span>}
       </span>
     </Link>
   )

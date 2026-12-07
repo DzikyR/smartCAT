@@ -7,6 +7,8 @@ import { ACTIVE_STUDENT, targetableClasses } from "@/lib/classes/access"
 import { requireRole } from "@/lib/auth/dal"
 import { STAFF } from "@/lib/auth/roles"
 import { getManagedExam, listManagedSubjects } from "@/lib/data/access"
+import { describeFormasi } from "@/lib/exam/skd"
+import { getSkdRegulation } from "@/lib/exam/regulation"
 import { PageHeader } from "@/components/shell/page-parts"
 import { buttonVariants } from "@/components/ui/button"
 import { updateExam } from "../../actions"
@@ -19,7 +21,7 @@ export default async function EditExamPage({ params }: PageProps<"/ujian-kelola/
   const { id } = await params
   const exam = await getManagedExam(user, id)
   if (!exam) notFound()
-  const [subjects, groups, categories] = await Promise.all([
+  const [subjects, groups, categories, regulation] = await Promise.all([
     listManagedSubjects(user),
     db.group.findMany({
       // Kelas yang boleh dituju (aktif) + kelas yang sudah dipilih untuk ujian ini.
@@ -28,6 +30,7 @@ export default async function EditExamPage({ params }: PageProps<"/ujian-kelola/
       select: { id: true, name: true, _count: { select: { members: { where: ACTIVE_STUDENT } } } },
     }),
     db.examCategory.findMany({ where: { OR: [{ isActive: true }, { exams: { some: { id } } }] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, kind: true } }),
+    getSkdRegulation(),
   ])
 
   return (
@@ -45,6 +48,7 @@ export default async function EditExamPage({ params }: PageProps<"/ujian-kelola/
         groups={groups.map((g) => ({ id: g.id, name: g.name, members: g._count.members }))}
         defaults={{ ...exam, groupIds: exam.groups.map((g) => g.group.id) }}
         categories={categories}
+        formasiOptions={regulation.formasi.map((f) => ({ key: f.key, name: f.name, description: describeFormasi(f) }))}
       />
     </div>
   )

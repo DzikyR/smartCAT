@@ -16,9 +16,12 @@ export const QUESTION_TYPE_LABEL: Record<QuestionType, string> = {
   TRUE_FALSE: "Benar / Salah",
   SHORT_ANSWER: "Isian singkat",
   ESSAY: "Esai",
+  PG_TKP: "PG berbobot (TKP)",
 }
 
-export const QUESTION_TYPE_SHORT: Record<QuestionType, string> = { MULTIPLE_CHOICE: "PG", TRUE_FALSE: "BS", SHORT_ANSWER: "Isian", ESSAY: "Esai" }
+export const SUBTES_LABEL = { TWK: "TWK", TIU: "TIU", TKP: "TKP" } as const
+
+export const QUESTION_TYPE_SHORT: Record<QuestionType, string> = { MULTIPLE_CHOICE: "PG", TRUE_FALSE: "BS", SHORT_ANSWER: "Isian", ESSAY: "Esai", PG_TKP: "TKP" }
 
 export const DIFFICULTY_LABEL: Record<number, string> = { 1: "Mudah", 2: "Sedang", 3: "Sulit" }
 

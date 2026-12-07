@@ -1,4 +1,4 @@
-// Unit test fungsi murni SmartTest: impor teks/Word, validasi baris Excel, pengacakan,
+// Unit test fungsi murni SmartCAT: impor teks/Word, validasi baris Excel, pengacakan,
 // pengamanan (IP/SEB), tata tertib. Jalankan: npm run test:unit
 const src = (p: string) => new URL(`../src/lib/${p}`, import.meta.url).href
 const { parseQuestionImport, splitQuestionBlocks, parseDifficulty } = await import(src("exam/import.ts"))
@@ -13,7 +13,7 @@ let pass = 0, fail = 0
 const check = (n: string, ok: boolean, x: unknown = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${n}${!ok ? "  — " + JSON.stringify(x) : ""}`) }
 
 // ---- Impor teks: mode bernomor (Word) & campuran ----
-const word = "Templat Soal SmartTest\n\nPetunjuk: hapus bagian ini\n\n1. Ibukota Indonesia adalah ...\n\nA. Bandung\n\n*B. Jakarta\n\nC. Surabaya\n\nKesulitan: Mudah\n\n2. Jelaskan konsep rekursi\n\ndengan contoh singkat.\n\nPoin: 10\n\n3. Python case-sensitive.\n\nKunci: Benar"
+const word = "Templat Soal SmartCAT\n\nPetunjuk: hapus bagian ini\n\n1. Ibukota Indonesia adalah ...\n\nA. Bandung\n\n*B. Jakarta\n\nC. Surabaya\n\nKesulitan: Mudah\n\n2. Jelaskan konsep rekursi\n\ndengan contoh singkat.\n\nPoin: 10\n\n3. Python case-sensitive.\n\nKunci: Benar"
 let r = parseQuestionImport(word)
 check("Word (tiap paragraf dipisah baris kosong): 3 soal, judul/petunjuk diabaikan", r.questions.length === 3 && r.errors.length === 0, r)
 check("Word: PG kunci B & kesulitan Mudah", r.questions[0].answerKey.optionId === "b" && r.questions[0].difficulty === 1, r.questions[0])
@@ -179,6 +179,186 @@ const cells = [gradeCell([at("GRADED", 80)], PAST, NOW), gradeCell([], PAST, NOW
 check("Rekap: rata-rata menghitung 0 (tidak mengumpulkan), mengabaikan 'perlu dinilai' & 'belum'", averageScore(cells) === 40, averageScore(cells))
 check("Rekap: rata-rata tanpa nilai → null", averageScore([gradeCell([], null, NOW)]) === null)
 check("Rekap: konversi ke poin Tugas", toPoints(80, 50) === 40 && toPoints(75, null) === 75 && toPoints(null, 50) === null)
+
+// =============================================================================
+//  SmartCAT — SKD CPNS 2026
+// =============================================================================
+const skdMod = await import(src("exam/skd.ts"))
+const { computeSkd, skdPercent, parseTkpWeights, tkpWeightsError, shuffleWithinSubtes, orderBySubtes, parseSubtes, skdNumberRange, isSkdResult } = skdMod
+const { sanitizeRichText } = await import(src("exam/svg.ts"))
+const { splitRich, plainText } = await import(src("exam/rich-text.ts"))
+
+// ---- Konstanta regulasi ----
+check("SKD: komposisi 30/35/45 = 110 soal, maks 150/175/225 = 550", skdMod.SKD_TOTAL_QUESTIONS === 110 && skdMod.SKD_COMPOSITION.TWK + skdMod.SKD_COMPOSITION.TIU + skdMod.SKD_COMPOSITION.TKP === 110 && skdMod.SKD_MAX_SCORE.TWK + skdMod.SKD_MAX_SCORE.TIU + skdMod.SKD_MAX_SCORE.TKP === 550)
+check("SKD: ambang batas TWK 65 · TIU 80 · TKP 166, durasi 100 menit", skdMod.SKD_PASSING_GRADE.TWK === 65 && skdMod.SKD_PASSING_GRADE.TIU === 80 && skdMod.SKD_PASSING_GRADE.TKP === 166 && skdMod.SKD_DURATION_MINUTES === 100)
+check("SKD: rentang nomor TWK 1–30, TIU 31–65, TKP 66–110", JSON.stringify([skdNumberRange("TWK"), skdNumberRange("TIU"), skdNumberRange("TKP")]) === JSON.stringify([{ from: 1, to: 30 }, { from: 31, to: 65 }, { from: 66, to: 110 }]))
+check("SKD: parseSubtes teks bebas", parseSubtes("twk") === "TWK" && parseSubtes("Tes Intelegensia Umum") === "TIU" && parseSubtes("") === null && parseSubtes("XYZ") === null)
+
+// ---- Penilaian PG_TKP ----
+const tkpQ = { id: "t", type: "PG_TKP", points: 5, answerKey: { scores: { a: 1, b: 3, c: 5, d: 4, e: 2 } } }
+const pgQ = { id: "p", type: "MULTIPLE_CHOICE", points: 5, answerKey: { optionId: "b" } }
+let gr = autoGradeQuiz([tkpQ, pgQ], { t: "d", p: "b" })
+check("PG_TKP: skor = bobot opsi terpilih (D=4); PG benar = 5", gr.scores.t === 4 && gr.scores.p === 5, gr)
+gr = autoGradeQuiz([tkpQ, pgQ], { t: "", p: "a" })
+check("PG_TKP kosong = 0; PG salah = 0", gr.scores.t === 0 && gr.scores.p === 0, gr)
+check("PG_TKP: opsi tak dikenal = 0, bobot dibatasi poin soal", autoGradeQuiz([tkpQ], { t: "z" }).scores.t === 0 && autoGradeQuiz([{ ...tkpQ, answerKey: { scores: { a: 99 } } }], { t: "a" }).scores.t === 5)
+
+// ---- Rekap SKD & ambang batas ----
+const mk = (subtes: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${subtes}${i}`, subtes, points: 5 }))
+const paket = [...mk("TWK", 30), ...mk("TIU", 35), ...mk("TKP", 45)]
+const fillScores = (subtes: string, n: number, v: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${subtes}${i}`, v]))
+// TWK 13×5 = 65 (tepat ambang), TIU 16×5 = 80 (tepat), TKP 45 soal: 166 = 31×4 + 14×3
+const sc = { ...fillScores("TWK", 13, 5), ...fillScores("TIU", 16, 5), ...Object.fromEntries(paket.filter((q) => q.subtes === "TKP").map((q, i) => [q.id, i < 31 ? 4 : 3])) }
+let skd = computeSkd(paket, sc)
+check("SKD: tepat di ambang batas (65/80/166) → LULUS", skd.TWK === 65 && skd.TIU === 80 && skd.TKP === 166 && skd.passed && skd.total === 311 && skd.max === 550, skd)
+skd = computeSkd(paket, { ...sc, TWK0: 0 })
+check("SKD: TWK 60 (< 65) → TIDAK LULUS walau total tinggi", skd.TWK === 60 && !skd.passTWK && skd.passTIU && skd.passTKP && !skd.passed, skd)
+check("SKD: skor 0–100 untuk rekap lama = total/550", skdPercent(computeSkd(paket, sc)) === 56.55)
+check("SKD: soal tanpa subtes diabaikan", computeSkd([{ id: "x", subtes: null, points: 5 }], { x: 5 }).total === 0)
+check("SKD: isSkdResult menolak JSON rusak", isSkdResult(computeSkd(paket, sc)) && !isSkdResult({ TWK: "1" }) && !isSkdResult(null))
+
+// ---- Regulasi SKD (diatur Admin) ----
+const { DEFAULT_REGULATION, regulationErrors, parseRegulation, normalizeRegulation, formasiOf, describeFormasi } = skdMod
+const reg2 = {
+  ...DEFAULT_REGULATION,
+  formasi: [
+    DEFAULT_REGULATION.formasi[0],
+    { key: "cumlaude", name: "Formasi Cumlaude", passing: { TWK: 65, TIU: 85, TKP: 166 }, minTotal: null },
+    { key: "khusus", name: "Formasi Khusus", passing: { TWK: null, TIU: null, TKP: null }, minTotal: 300 },
+  ],
+}
+check("Regulasi bawaan sah & deskripsi 'TWK ≥ 65 · TIU ≥ 80 · TKP ≥ 166'", regulationErrors(DEFAULT_REGULATION).length === 0 && describeFormasi(DEFAULT_REGULATION.formasi[0]) === "TWK ≥ 65 · TIU ≥ 80 · TKP ≥ 166")
+check("Regulasi dengan 3 formasi sah", regulationErrors(reg2).length === 0, regulationErrors(reg2))
+check("Regulasi: ambang > skor maks subtes → error", regulationErrors({ ...reg2, formasi: [{ ...DEFAULT_REGULATION.formasi[0], passing: { TWK: 151, TIU: 80, TKP: 166 } }] }).some((e: string) => e.includes("TWK")))
+check("Regulasi: formasi pertama wajib 'umum', kode unik, tanpa ambang → error", regulationErrors({ ...reg2, formasi: [reg2.formasi[1]] }).length > 0 && regulationErrors({ ...reg2, formasi: [reg2.formasi[0], reg2.formasi[1], { ...reg2.formasi[1], name: "Lain" }] }).some((e: string) => e.includes("dipakai lebih dari sekali")) && regulationErrors({ ...reg2, formasi: [reg2.formasi[0], { ...reg2.formasi[2], minTotal: null }] }).some((e: string) => e.includes("minimal satu ambang")))
+check("Regulasi: komposisi 0 / total > 200 / durasi 0 → error", regulationErrors({ ...reg2, composition: { TWK: 0, TIU: 35, TKP: 45 } }).length > 0 && regulationErrors({ ...reg2, composition: { TWK: 100, TIU: 100, TKP: 1 } }).some((e: string) => e.includes("200")) && regulationErrors({ ...reg2, durationMinutes: 0 }).length > 0)
+check("parseRegulation: JSON rusak / tidak sah → bawaan", parseRegulation({ composition: { TWK: -1 } }) === DEFAULT_REGULATION && parseRegulation(null) === DEFAULT_REGULATION && parseRegulation("x") === DEFAULT_REGULATION)
+check("normalizeRegulation: angka teks & ambang kosong → number/null", (() => { const n = normalizeRegulation({ ...reg2, durationMinutes: "90", formasi: [{ ...reg2.formasi[0], passing: { TWK: "60", TIU: "", TKP: null } }] }); return n.durationMinutes === 90 && n.formasi[0].passing.TWK === 60 && n.formasi[0].passing.TIU === null })())
+check("formasiOf: kode dikenal / tidak dikenal → formasi pertama", formasiOf(reg2, "cumlaude").name === "Formasi Cumlaude" && formasiOf(reg2, "hilang").key === "umum" && formasiOf(reg2, null).key === "umum")
+skd = computeSkd(paket, sc, formasiOf(reg2, "cumlaude"))
+check("Formasi Cumlaude (TIU ≥ 85): TIU 80 → TIDAK LULUS, snapshot ambang tersimpan", !skd.passTIU && !skd.passed && skd.formasi === "Formasi Cumlaude" && skd.threshold.TIU === 85 && skd.maxPer.TKP === 225, skd)
+skd = computeSkd(paket, sc, formasiOf(reg2, "khusus"))
+check("Formasi tanpa ambang subtes + total ≥ 300: total 311 → LULUS", skd.passTWK && skd.passTIU && skd.passTKP && skd.passTotal === true && skd.passed, skd)
+skd = computeSkd(paket, { ...sc, TWK0: 0, TWK1: 0, TWK2: 0 }, formasiOf(reg2, "khusus"))
+check("Formasi total ≥ 300: total 296 → TIDAK LULUS (passTotal false)", skd.total === 296 && skd.passTotal === false && !skd.passed, skd)
+
+// ---- Login: kupon (Mode 2) & verifikasi admin (Mode 1) ----
+const { generateCouponCode, normalizeCouponCode, couponState, COUPON_ALPHABET } = await import(src("auth/coupon.ts"))
+const { accountBlock } = await import(src("auth/approval.ts"))
+const codes = Array.from({ length: 2000 }, () => generateCouponCode())
+check("Kupon: format XXXXX-XXXXX, alfabet tanpa 0/O/1/I/L", codes.every((c: string) => /^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(c) && !/[01OIL]/.test(c)) && !/[01OIL]/.test(COUPON_ALPHABET))
+check("Kupon: 2000 kode acak tanpa duplikat", new Set(codes).size === codes.length)
+check("Kupon: normalisasi masukan (huruf kecil, spasi, tanpa tanda hubung)", normalizeCouponCode(" abcde fghjk ") === "ABCDE-FGHJK" && normalizeCouponCode("ABCDEFGHJK") === "ABCDE-FGHJK")
+check("Kupon: masukan tidak sah → null (karakter ambigu/panjang salah)", normalizeCouponCode("ABCDE-FGHJ0") === null && normalizeCouponCode("ABC") === null && normalizeCouponCode(null) === null)
+const PAST2 = new Date(Date.now() - 1000), FUT2 = new Date(Date.now() + 86_400_000)
+check("Kupon: status belum dipakai / dipakai / kedaluwarsa / nonaktif", couponState({ isActive: true, expiresAt: FUT2, userId: null }) === "unused" && couponState({ isActive: true, expiresAt: null, userId: "u" }) === "used" && couponState({ isActive: true, expiresAt: PAST2, userId: "u" }) === "expired" && couponState({ isActive: false, expiresAt: null, userId: null }) === "inactive")
+check("Verifikasi: peserta belum disetujui → pending (bila diwajibkan)", accountBlock({ role: "PESERTA", approvedAt: null, accessUntil: null }, true) === "pending" && accountBlock({ role: "PESERTA", approvedAt: null, accessUntil: null }, false) === null)
+check("Verifikasi: staf tidak pernah tertahan; peserta disetujui lolos", accountBlock({ role: "DOSEN", approvedAt: null, accessUntil: null }, true) === null && accountBlock({ role: "PESERTA", approvedAt: new Date(), accessUntil: null }, true) === null)
+check("Verifikasi: masa akses (kupon) habis → expired", accountBlock({ role: "PESERTA", approvedAt: new Date(), accessUntil: PAST2 }, true) === "expired" && accountBlock({ role: "PESERTA", approvedAt: new Date(), accessUntil: FUT2 }, true) === null)
+
+// ---- Tata letak SKD: blok subtes tetap ----
+const mixed2 = [{ id: "k1", subtes: "TKP" }, { id: "w1", subtes: "TWK" }, { id: "i1", subtes: "TIU" }, { id: "w2", subtes: "TWK" }, { id: "k2", subtes: "TKP" }]
+check("SKD layout: urutkan TWK → TIU → TKP (stabil)", orderBySubtes(mixed2).map((q: { id: string }) => q.id).join() === "w1,w2,i1,k1,k2")
+const sh = shuffleWithinSubtes(mixed2, () => 0)
+check("SKD layout: acak hanya di dalam blok", sh.slice(0, 2).every((id: string) => id.startsWith("w")) && sh[2] === "i1" && sh.slice(3).every((id: string) => id.startsWith("k")), sh)
+const lay = buildLayout(mixed2.map((q) => ({ ...q, options: null })), { shuffleQuestions: true, shuffleOptions: false, scoringMode: "SKD_CPNS" }, () => 0.5)
+check("buildLayout mode SKD_CPNS memakai blok subtes", lay.questions.slice(0, 2).every((id: string) => id.startsWith("w")) && lay.questions[2] === "i1")
+
+// ---- Bobot TKP ----
+check("Bobot TKP: parse 'A:5|B:4|C:3|D:2|E:1'", JSON.stringify(parseTkpWeights("A:5|B:4|C:3|D:2|E:1")) === JSON.stringify({ a: 5, b: 4, c: 3, d: 2, e: 1 }) && parseTkpWeights("B") === null)
+check("Bobot TKP: nilai berulang → error", !!tkpWeightsError({ a: 5, b: 5, c: 3, d: 2, e: 1 }, ["a", "b", "c", "d", "e"]))
+check("Bobot TKP: di luar 1–5 / bukan 5 opsi → error", !!tkpWeightsError({ a: 6, b: 4, c: 3, d: 2, e: 1 }, ["a", "b", "c", "d", "e"]) && !!tkpWeightsError({ a: 2, b: 1 }, ["a", "b"]))
+
+// ---- Impor Excel/editor (buildQuestion) ----
+const opts5 = ["Satu", "Dua", "Tiga", "Empat", "Lima"]
+let bq = buildQuestion({ type: "PG_TKP", subtes: "TKP", prompt: "Situasi kerja TKP?", options: opts5, key: "A:1|B:3|C:5|D:4|E:2", pembahasan: "C paling tepat." })
+check("Impor PG_TKP: bobot → answerKey.scores, subtes TKP, poin 5, pembahasan", bq.question?.type === "PG_TKP" && bq.question.answerKey.scores.c === 5 && bq.question.points === 5 && bq.question.subtes === "TKP" && bq.question.pembahasan === "C paling tepat.", bq)
+bq = buildQuestion({ type: "", prompt: "Situasi kerja TKP?", options: opts5, key: "A:1|B:3|C:5|D:4|E:2" })
+check("Impor: jenis kosong + kunci bobot → otomatis PG_TKP & subtes TKP", bq.question?.type === "PG_TKP" && bq.question.subtes === "TKP", bq)
+bq = buildQuestion({ type: "PG", subtes: "TWK", prompt: "Soal TWK apa ya?", options: opts5, key: "B" })
+check("Impor PG bersubtes: poin kosong = 5", bq.question?.points === 5 && bq.question.subtes === "TWK", bq)
+check("Impor: TKP berjenis PG biasa → ditolak", !!buildQuestion({ type: "PG", subtes: "TKP", prompt: "Situasi kerja TKP?", options: opts5, key: "B" }).error)
+check("Impor: bobot TKP berulang → ditolak", !!buildQuestion({ type: "PG_TKP", prompt: "Situasi kerja TKP?", options: opts5, key: "A:5|B:5|C:3|D:2|E:1" }).error)
+check("Impor: subtes tidak dikenal → ditolak", !!buildQuestion({ type: "PG", subtes: "SKB", prompt: "Soal apa ini ya?", options: opts5, key: "A" }).error)
+check("Impor: templat lama tanpa Subtes/Pembahasan tetap terbaca", buildQuestion({ type: "PG", prompt: "Ibukota Indonesia?", options: ["Bandung", "Jakarta"], key: "B" }).question?.points === 1)
+
+// ---- Revalidasi pratinjau (anti-manipulasi) ----
+const tkpOk = buildQuestion({ type: "PG_TKP", prompt: "Situasi kerja TKP?", options: opts5, key: "A:1|B:3|C:5|D:4|E:2" }).question
+check("Revalidasi PG_TKP utuh lolos", !!revalidateImported(tkpOk).question)
+check("Revalidasi PG_TKP: bobot dimanipulasi jadi semua 5 → ditolak", !!revalidateImported({ ...tkpOk, answerKey: { scores: { a: 5, b: 5, c: 5, d: 5, e: 5 } } }).error)
+check("Revalidasi PG_TKP: bobot string/objek → ditolak", !!revalidateImported({ ...tkpOk, answerKey: { scores: { a: "5", b: {}, c: 3, d: 2, e: 1 } } }).error)
+check("Revalidasi: subtes palsu dari klien diabaikan/ditolak", !!revalidateImported({ ...tkpOk, subtes: "TWK" }).error)
+
+// ---- Impor teks/Word CPNS ----
+const wordCpns = `1. Soal TKP tentang AI di kantor?
+A. satu
+B. dua
+C. tiga
+D. empat
+E. lima
+Kunci: A:1|B:3|C:5|D:4|E:2
+Subtes: TKP
+Pembahasan: Baris pertama pembahasan.
+
+Paragraf kedua pembahasan.
+
+2. Soal TIU deret 2, 4, 8, ...?
+A. 10
+*B. 16
+C. 12
+D. 14
+E. 18
+Subtes: TIU
+Topik: Deret`
+r = parseQuestionImport(wordCpns)
+check("Word CPNS: 2 soal (pembahasan multi-paragraf tidak memecah soal)", r.questions.length === 2 && r.errors.length === 0, r)
+check("Word CPNS: soal 1 PG_TKP bobot C=5 + pembahasan 2 paragraf", r.questions[0]?.type === "PG_TKP" && r.questions[0].answerKey.scores.c === 5 && r.questions[0].pembahasan.includes("Paragraf kedua"), r.questions[0])
+check("Word CPNS: soal 2 PG TIU kunci B, poin 5", r.questions[1]?.type === "MULTIPLE_CHOICE" && r.questions[1].answerKey.optionId === "b" && r.questions[1].subtes === "TIU" && r.questions[1].points === 5, r.questions[1])
+const svgImport = `1. Perhatikan gambar:
+<svg viewBox="0 0 10 10">
+  <rect x="1" y="1" width="8" height="8"/>
+</svg>
+Bentuk apakah itu?
+A. Persegi
+B. Lingkaran
+Kunci: A`
+r = parseQuestionImport(svgImport)
+check("Word: <svg> multi-baris tetap di dalam pertanyaan", r.questions.length === 1 && r.questions[0].prompt.includes("<rect") && r.questions[0].prompt.includes("Bentuk apakah"), r)
+
+// ---- Sanitizer SVG ----
+const evil = `Teks <svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><rect x="1" y="1" width="5" height="5" onclick="x()" style="fill:red"/><a href="javascript:alert(3)"><circle r="2"/></a><foreignObject><div>hai</div></foreignObject><image href="http://evil/x.png"/><use href="#a"/><rect fill="url(http://evil/p)"/><rect fill="url(#ok)"/></svg> akhir`
+const clean = sanitizeRichText(evil)
+check("SVG: script, on*, style, a/href, foreignObject, image, use dibuang", !/script|onload|onclick|style=|href|foreignObject|<image|<use|<a[\s>]|alert/i.test(clean), clean)
+check("SVG: bentuk dasar & url(#id) internal dipertahankan, url eksternal dinetralkan", clean.includes("<rect") && clean.includes('fill="url(#ok)"') && !clean.includes("evil"), clean)
+check("SVG: teks di luar SVG tidak diubah", clean.startsWith("Teks ") && clean.endsWith(" akhir"))
+check("SVG: case-sensitive viewBox dipertahankan + role img", /<svg[^>]*viewBox="0 0 10 10"/.test(clean) && /role="img"/.test(clean), clean)
+check("SVG: width/height tetap diganti → responsif via viewBox", /<svg[^>]*viewBox="0 0 300 100"[^>]*width="300"/.test(sanitizeRichText('<svg width="300" height="100"><rect width="1" height="1"/></svg>')))
+check("SVG: tag SCRIPT huruf besar juga dibuang", !/script|alert/i.test(sanitizeRichText('<svg viewBox="0 0 1 1"><SCRIPT>alert(1)</SCRIPT></svg>')))
+check("SVG: elemen svg bersarang/blok rusak tidak lolos sebagai HTML", !sanitizeRichText('<svg viewBox="0 0 1 1"><img src=x onerror=alert(1)></svg>').includes("onerror"))
+check("Rich text: split teks/SVG & plainText", splitRich('a<svg viewBox="0 0 1 1"></svg>b').length === 3 && plainText('a <svg viewBox="0 0 1 1"><rect/></svg> b') === "a [gambar] b")
+
+// ---- Validasi paket seeder 110 soal ----
+const { TWK_QUESTIONS } = await import(new URL("../prisma/seeds/seed-twk.ts", import.meta.url).href)
+const { TIU_QUESTIONS } = await import(new URL("../prisma/seeds/seed-tiu.ts", import.meta.url).href)
+const { TKP_QUESTIONS } = await import(new URL("../prisma/seeds/seed-tkp.ts", import.meta.url).href)
+check("Seeder: 30 TWK + 35 TIU + 45 TKP", TWK_QUESTIONS.length === 30 && TIU_QUESTIONS.length === 35 && TKP_QUESTIONS.length === 45, [TWK_QUESTIONS.length, TIU_QUESTIONS.length, TKP_QUESTIONS.length])
+const seedErrors: string[] = []
+for (const [i, s] of [...TWK_QUESTIONS, ...TIU_QUESTIONS, ...TKP_QUESTIONS].entries()) {
+  const key = s.subtes === "TKP" ? s.scores.map((v: number, j: number) => `${String.fromCharCode(65 + j)}:${v}`).join("|") : s.key
+  const b = buildQuestion({ type: s.subtes === "TKP" ? "PG_TKP" : "PG", subtes: s.subtes, prompt: s.prompt, options: s.options, key, pembahasan: s.pembahasan, topic: s.topic, difficulty: s.difficulty })
+  if (b.error) seedErrors.push(`#${i + 1} ${s.topic}: ${b.error}`)
+  else if (s.prompt.includes("<svg") && sanitizeRichText(s.prompt) !== b.question.prompt) seedErrors.push(`#${i + 1}: SVG berubah saat sanitasi ulang`)
+  else if (!s.pembahasan || s.pembahasan.length < 20) seedErrors.push(`#${i + 1}: pembahasan kosong`)
+}
+check("Seeder: seluruh 110 soal lolos validasi impor (5 opsi, kunci/bobot sah, pembahasan ada)", seedErrors.length === 0, seedErrors)
+const figural = TIU_QUESTIONS.filter((q: { topic: string }) => q.topic.startsWith("Figural"))
+check("Seeder TIU: 9 soal figural ber-SVG (3 di antaranya matriks 3×3)", figural.length === 9 && figural.every((q: { prompt: string; options: string[] }) => q.prompt.includes("<svg") || q.options.some((o) => o.includes("<svg"))) && figural.filter((q: { topic: string }) => q.topic.includes("Matriks")).length === 3)
+const svgDropped = figural.flatMap((q: { prompt: string; options: string[] }) => [q.prompt, ...q.options]).filter((t: string) => t.includes("<svg") && (sanitizeRichText(t).match(/<svg/g) ?? []).length !== (t.match(/<svg/g) ?? []).length)
+check("Seeder TIU: tidak ada SVG figural yang dibuang sanitizer", svgDropped.length === 0, svgDropped.length)
+check("Seeder TIU: tanpa analogi kata model lama", !TIU_QUESTIONS.some((q: { topic: string; prompt: string }) => /analogi kata/i.test(q.topic) || /\w+\s*:\s*\w+\s*=\s*\w+\s*:\s*\.\.\./.test(q.prompt)))
+const pos5 = TKP_QUESTIONS.map((q: { scores: number[] }) => q.scores.indexOf(5))
+check("Seeder TKP: posisi opsi skor 5 tersebar di A–E", [0, 1, 2, 3, 4].every((p) => pos5.filter((x: number) => x === p).length >= 5), pos5)
+check("Seeder TKP: ≥ 8 soal Adaptasi TIK", TKP_QUESTIONS.filter((q: { topic: string }) => q.topic.startsWith("Adaptasi TIK")).length >= 8)
 
 console.log(`\n${pass} lulus, ${fail} gagal`)
 if (fail) process.exit(1)

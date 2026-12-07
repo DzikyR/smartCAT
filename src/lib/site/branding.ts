@@ -22,4 +22,4 @@ export function sniffImage(bytes: Uint8Array): string | null {
 }
 
 /** Nama + URL logo untuk komponen Logo (aman dikirim ke klien). */
-export type Brand = { name: string; logoLight: string | null; logoDark: string | null }
+export type Brand = { name: string; subtitle?: string; logoLight: string | null; logoDark: string | null }
