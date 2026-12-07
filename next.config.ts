@@ -33,7 +33,15 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
 ]
 
+/**
+ * Mode dev (`npm run dev`) Next.js 16 memblokir skrip/HMR internal bila aplikasi dibuka lewat alamat selain
+ * localhost — halaman tampil tetapi tombol interaktif (menu akun, tab, dialog) mati. Daftarkan IP/hostname
+ * LAN yang dipakai membuka aplikasi di DEV_ALLOWED_ORIGINS (pisahkan koma). Tidak berpengaruh di produksi.
+ */
+const devOrigins = ["192.168.56.1", ...(process.env.DEV_ALLOWED_ORIGINS ?? "").split(",")].map((s) => s.trim()).filter(Boolean)
+
 const nextConfig: NextConfig = {
+  allowedDevOrigins: devOrigins,
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

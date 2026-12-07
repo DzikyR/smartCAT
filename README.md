@@ -45,18 +45,126 @@ Hasil AI **selalu** masuk Pratinjau Impor (dapat dibuang per soal) dan divalidas
 ## Teknologi
 Next.js 16 (App Router, Server Actions, Cache Components) · React 19 · Prisma 7 + PostgreSQL · NextAuth v5 · Tailwind CSS 4 · ExcelJS · Mammoth · docx · sanitize-html · Anthropic SDK
 
-## Menjalankan
+## Instalasi
+
+### 1. Prasyarat
+
+| Perangkat | Versi | Catatan |
+|---|---|---|
+| Node.js | 20.9 atau lebih baru (disarankan 22 LTS) | Cek: `node -v`. Laragon menyediakan Node di `C:\laragon\bin\nodejs`. |
+| PostgreSQL | 14 atau lebih baru | Server lokal atau terkelola. SmartCAT **tidak** memakai MySQL Laragon. |
+| Git | terbaru | Untuk mengunduh kode. |
+
+### 2. Unduh kode & pasang dependensi
 
 ```bash
+git clone https://github.com/DzikyR/smartCAT.git
+cd smartCAT
 npm install                 # juga menjalankan prisma generate
-cp .env.example .env        # isi DATABASE_URL, AUTH_SECRET; opsional ANTHROPIC_API_KEY / GEMINI_API_KEY
-npx prisma migrate deploy   # buat tabel
-npm run db:seed             # akun demo (password dicetak & disimpan ke .akun-demo.txt) + data contoh
-npm run seed:cpns2026       # 110 soal SKD + ujian "Tryout SKD CPNS 2026 - Paket 1"
-npm run dev                 # http://localhost:3000
 ```
 
-Produksi: `npm run build && npm start` di belakang reverse proxy HTTPS (atur `AUTH_URL` dan `TRUSTED_PROXY_COUNT`).
+### 3. Buat database & berkas `.env`
+
+1. Buat database kosong di PostgreSQL, mis. lewat psql/pgAdmin/HeidiSQL:
+   ```sql
+   CREATE DATABASE smartcat;
+   ```
+   Gunakan database **terpisah** dari aplikasi lain (mis. jangan memakai database `smarttest`).
+2. Salin contoh konfigurasi:
+   ```bash
+   cp .env.example .env        # Windows CMD: copy .env.example .env
+   ```
+3. Isi `.env`:
+
+| Variabel | Isi |
+|---|---|
+| `DATABASE_URL` | `postgresql://USER:PASSWORD@localhost:5432/smartcat?schema=public` |
+| `AUTH_SECRET` | String acak panjang — buat dengan `npx auth secret` atau `openssl rand -base64 32`. **Jangan diganti** setelah ada API key AI tersimpan (kunci terenkripsi dengannya). |
+| `AUTH_URL` | Alamat yang dipakai membuka aplikasi, mis. `http://localhost:3000` (produksi: `https://domain-anda`). |
+| `DEV_ALLOWED_ORIGINS` | Hanya mode dev: IP/hostname lain untuk membuka aplikasi, mis. `192.168.1.10` (lihat *Membuka dari IP/komputer lain*). |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Opsional — login dengan Google. |
+| `SMTP_*` | Opsional — email lupa password. |
+| `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | Opsional — API key AI lebih mudah ditempel lewat menu **Pengaturan AI** (lihat langkah 6). |
+
+### 4. Buat tabel & isi data awal
+
+```bash
+npx prisma migrate deploy   # membuat semua tabel
+npm run db:seed             # akun demo + data contoh; password dicetak & disimpan di .akun-demo.txt
+npm run seed:cpns2026       # 110 soal SKD + ujian "Tryout SKD CPNS 2026 - Paket 1"
+```
+
+Akun demo (password acak, lihat `.akun-demo.txt` — berkas ini tidak ikut ke git):
+
+| Role | Login |
+|---|---|
+| Super Admin | `superadmin` |
+| Admin | `admin` |
+| Pengajar | `dosen.rina`, `dosen.budi` |
+| Peserta | `2401001` … `2401008` |
+
+### 5. Jalankan
+
+```bash
+npm run dev                 # mode pengembangan → http://localhost:3000
+```
+
+Masuk sebagai `superadmin`, lalu segera ganti password lewat **Profil & Password**.
+
+### 6. Pengaturan awal (sebagai Super Admin)
+
+1. **Administrasi → Pengaturan AI** — tempel API key Gemini/Claude/API lain (tutorial: `docs/TUTORIAL-AI-API-KEY.md`).
+2. **Administrasi → Regulasi SKD** — periksa dasar hukum, komposisi soal, durasi, dan ambang batas per formasi.
+3. **Administrasi → Kontrol Fitur → Akses publik** — atur pendaftaran mandiri, login Google, wajib verifikasi
+   admin, dan login kupon (panduan: `docs/PANDUAN-LOGIN.md`).
+4. **Administrasi → Kupon Login** — buat kupon untuk peserta bila memakai login kupon.
+5. **Administrasi → Tampilan Situs** — logo, warna, dan teks halaman masuk.
+
+### Membuka dari IP/komputer lain (LAN, VirtualBox)
+
+Mode dev Next.js 16 hanya mengizinkan `localhost`. Bila aplikasi dibuka lewat IP (mis. `http://192.168.56.1:3000`),
+halaman tetap tampil tetapi **tombol interaktif tidak berfungsi** (menu akun, tab, dialog). Solusi:
+
+1. Tambahkan IP tersebut di `.env`: `DEV_ALLOWED_ORIGINS="192.168.1.10"` (beberapa alamat dipisah koma;
+   `192.168.56.1` sudah diizinkan bawaan).
+2. Samakan `AUTH_URL` dengan alamat yang dipakai, mis. `AUTH_URL="http://192.168.1.10:3000"`, agar
+   pengalihan setelah masuk/keluar tetap di alamat yang sama.
+3. Hentikan `npm run dev` (Ctrl+C) lalu jalankan lagi.
+
+Untuk dipakai banyak peserta, gunakan mode produksi (di bawah) — batasan ini tidak berlaku di produksi.
+
+### Produksi
+
+```bash
+npm run build
+npm start                   # port 3000; ubah dengan: npm start -- -p 8080
+```
+
+- Jalankan di belakang reverse proxy HTTPS (nginx/Apache/Cloudflare); atur `AUTH_URL="https://domain-anda"` dan
+  `TRUSTED_PROXY_COUNT` sesuai jumlah proxy.
+- Setelah memperbarui kode: `git pull && npm install && npx prisma migrate deploy && npm run build`, lalu
+  mulai ulang server.
+- Backup rutin: database PostgreSQL **dan** folder `uploads/` (berkas jawaban tugas & lampiran).
+
+### Memperbarui ke versi terbaru
+
+```bash
+git pull
+npm install
+npx prisma migrate deploy   # menerapkan migrasi baru (data lama aman)
+npm run dev                 # atau: npm run build && npm start
+```
+
+### Masalah umum
+
+| Gejala | Solusi |
+|---|---|
+| Tombol/menu tidak bisa diklik saat dibuka lewat IP | Lihat *Membuka dari IP/komputer lain* di atas. |
+| `Can't reach database server` | PostgreSQL belum berjalan atau `DATABASE_URL` salah. |
+| `The table ... does not exist` | Jalankan `npx prisma migrate deploy`. |
+| Lupa password akun demo | Lihat `.akun-demo.txt`, atau `npm run db:seed` hanya membuat akun yang belum ada. |
+| AI: *API key tersimpan tidak dapat dibuka* | `AUTH_SECRET` berubah — tempel ulang API key di Pengaturan AI. |
+| Build gagal *Failed to fetch … Google Fonts* | Koneksi internet saat build terputus — ulangi `npm run build`. |
 
 ## Format impor soal
 
