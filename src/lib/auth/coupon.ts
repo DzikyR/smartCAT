@@ -86,6 +86,44 @@ export const COUPON_STATE_LABEL: Record<CouponState, string> = {
   inactive: "Nonaktif",
 }
 
+// ---------------------------------------------------------------------------
+// Bagikan kupon (tautan login, pesan siap kirim)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tautan login yang langsung membuka tab "Kode Kupon" dengan kode terisi. Kode ditaruh di
+ * fragmen (#), bukan query: fragmen tidak dikirim ke server sehingga kode (= kredensial) tidak
+ * tercatat di log server/proxy dan tidak ikut sebagai Referer.
+ */
+export const couponSharePath = (code: string) => `/login?mode=kupon#kode=${encodeURIComponent(code)}`
+
+/** Kode kupon dari fragmen tautan bagikan ("#kode=..."), atau null bila tidak ada/tidak sah. */
+export function couponCodeFromHash(hash: string | null | undefined): string | null {
+  const m = /(?:^#|&)kode=([^&]*)/.exec(hash ?? "")
+  if (!m) return null
+  let raw: string
+  try {
+    raw = decodeURIComponent(m[1])
+  } catch {
+    return null
+  }
+  const [first] = couponLookupCandidates(raw)
+  return first ?? null
+}
+
+/** Pesan siap kirim (WhatsApp, dll.) untuk satu kupon. */
+export function couponShareText(o: { appName: string; code: string; url: string; expiresAt?: Date | null; used?: boolean; formatDate?: (d: Date) => string }) {
+  const lines = [
+    `Kode kupon ${o.appName}: ${o.code}`,
+    "",
+    `Masuk lewat tautan ini (kode langsung terisi): ${o.url}`,
+    o.used ? "Kode ini dipakai untuk masuk kembali ke akun Anda." : "Saat pertama kali masuk, isi nama lengkap Anda.",
+    ...(o.expiresAt ? [`Berlaku sampai ${o.formatDate ? o.formatDate(o.expiresAt) : o.expiresAt.toISOString()}.`] : []),
+    "Kode ini berfungsi sebagai kata sandi — jangan dibagikan ke orang lain.",
+  ]
+  return lines.join("\n")
+}
+
 /** Username & email internal akun kupon (tidak dipakai untuk login dengan password). */
 export const couponUsername = (code: string) => `kpn-${code.toLowerCase()}`
 export const couponEmail = (code: string) => `kupon-${code.toLowerCase()}@kupon.smartcat.local`

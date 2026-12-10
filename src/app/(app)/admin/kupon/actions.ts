@@ -8,7 +8,11 @@ import { requireRole } from "@/lib/auth/dal"
 import { ADMINS } from "@/lib/auth/roles"
 import { fail, formObject, ok, prismaCode, zodFail, type ActionResult } from "@/lib/action-result"
 import { optionalLocalDateTime } from "@/lib/validation"
-import { customCodeError, generateCouponCode, MAX_COUPONS_PER_BATCH, normalizeCustomCode } from "@/lib/auth/coupon"
+import { appOrigin } from "@/lib/auth/account"
+import { couponShareText, couponSharePath, couponState, customCodeError, generateCouponCode, MAX_COUPONS_PER_BATCH, normalizeCustomCode, type CouponState } from "@/lib/auth/coupon"
+import { qrDataUrl } from "@/lib/classes/qr"
+import { formatDateTime } from "@/lib/format"
+import { getAuthSettings, getTexts } from "@/lib/site/config"
 
 const schema = z.object({
   batch: z.string().trim().min(2, "Minimal 2 karakter").max(60, "Maksimal 60 karakter"),
@@ -101,4 +105,28 @@ export async function deleteUnusedCoupons(ids: string[]): Promise<ActionResult> 
   await audit("COUPONS_DELETED", { userId: actor.id, entity: "LoginCoupon", severity: "WARNING", metadata: { count: r.count } })
   refresh()
   return r.count ? ok(`${r.count} kupon belum terpakai dihapus.${r.count < list.length ? " Kupon yang sudah dipakai tidak dihapus." : ""}`) : fail("Kupon yang sudah dipakai tidak dapat dihapus — nonaktifkan saja.")
+}
+
+export type CouponShare = { code: string; url: string; qr: string; text: string; state: CouponState; userName: string | null; couponLogin: boolean }
+
+/** Data untuk dialog "Bagikan kupon": tautan login berisi kode, QR, dan pesan siap kirim. */
+export async function getCouponShare(id: string): Promise<ActionResult<CouponShare>> {
+  await requireRole(...ADMINS)
+  const c = await db.loginCoupon.findUnique({
+    where: { id: String(id) },
+    select: { code: true, isActive: true, expiresAt: true, userId: true, user: { select: { name: true } } },
+  })
+  if (!c) return fail("Kupon tidak ditemukan.")
+  const [texts, settings] = await Promise.all([getTexts(), getAuthSettings()])
+  const url = `${appOrigin()}${couponSharePath(c.code)}`
+  const state = couponState(c)
+  return ok(undefined, {
+    code: c.code,
+    url,
+    qr: await qrDataUrl(url),
+    text: couponShareText({ appName: texts["app.name"], code: c.code, url, expiresAt: c.expiresAt, used: !!c.userId, formatDate: formatDateTime }),
+    state,
+    userName: c.user?.name ?? null,
+    couponLogin: settings.couponLogin,
+  })
 }

@@ -1,8 +1,9 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useActionState, useEffect, useState } from "react"
 import { AlertCircle, KeyRound, Loader2, Ticket } from "lucide-react"
 import { couponLoginAction, type LoginState } from "@/lib/auth/actions"
+import { couponCodeFromHash } from "@/lib/auth/coupon"
 import { cn } from "@/lib/utils"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -17,6 +18,18 @@ type Mode = "akun" | "kupon"
  */
 export function LoginModes({ account, couponEnabled, initialMode = "akun" }: { account: React.ReactNode; couponEnabled: boolean; initialMode?: Mode }) {
   const [mode, setMode] = useState<Mode>(couponEnabled ? initialMode : "akun")
+  const [shared, setShared] = useState<string | null>(null)
+  // Tautan bagikan kupon (/login?mode=kupon#kode=...): isi kode, lalu hapus kode dari bilah alamat.
+  useEffect(() => {
+    if (!couponEnabled) return
+    const code = couponCodeFromHash(window.location.hash)
+    if (!code) return
+    /* eslint-disable react-hooks/set-state-in-effect -- fragmen URL hanya terbaca di klien setelah hidrasi */
+    setShared(code)
+    setMode("kupon")
+    /* eslint-enable react-hooks/set-state-in-effect */
+    history.replaceState(null, "", window.location.pathname + window.location.search)
+  }, [couponEnabled])
   if (!couponEnabled) return <>{account}</>
   const tabs: { key: Mode; label: string; icon: typeof KeyRound }[] = [
     { key: "akun", label: "Akun", icon: KeyRound },
@@ -44,13 +57,13 @@ export function LoginModes({ account, couponEnabled, initialMode = "akun" }: { a
         {account}
       </div>
       <div id="panel-kupon" role="tabpanel" aria-labelledby="tab-kupon" hidden={mode !== "kupon"}>
-        <CouponForm />
+        <CouponForm key={shared ?? ""} sharedCode={shared} />
       </div>
     </div>
   )
 }
 
-function CouponForm() {
+function CouponForm({ sharedCode }: { sharedCode: string | null }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(couponLoginAction, {})
   return (
     <form action={action} className="flex flex-col gap-4">
@@ -65,7 +78,7 @@ function CouponForm() {
         <Input
           id="code"
           name="code"
-          defaultValue={state.code}
+          defaultValue={state.code ?? sharedCode ?? undefined}
           placeholder="mis. XXXXX-XXXXX"
           autoComplete="off"
           autoCapitalize="characters"
@@ -74,12 +87,13 @@ function CouponForm() {
           required
           className="h-11 rounded-xl font-mono tracking-widest uppercase"
         />
+        {sharedCode && !state.code && <p className="text-xs text-muted-foreground">Kode terisi dari tautan undangan.</p>}
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="coupon-name">
           Nama lengkap <span className="font-normal text-muted-foreground">(wajib saat pertama kali)</span>
         </Label>
-        <Input id="coupon-name" name="name" defaultValue={state.name} autoComplete="name" maxLength={100} required={state.needName} aria-invalid={state.needName || undefined} className="h-11 rounded-xl" />
+        <Input id="coupon-name" name="name" defaultValue={state.name} autoFocus={!!sharedCode && !state.code} autoComplete="name" maxLength={100} required={state.needName} aria-invalid={state.needName || undefined} className="h-11 rounded-xl" />
       </div>
       <p className="text-xs text-muted-foreground">Kode kupon diberikan oleh penyelenggara. Simpan kode Anda — kode yang sama dipakai untuk masuk kembali dan melihat hasil.</p>
       <Button type="submit" disabled={pending} className="h-11 rounded-xl text-base">
