@@ -343,28 +343,42 @@ check("SVG: tag SCRIPT huruf besar juga dibuang", !/script|alert/i.test(sanitize
 check("SVG: elemen svg bersarang/blok rusak tidak lolos sebagai HTML", !sanitizeRichText('<svg viewBox="0 0 1 1"><img src=x onerror=alert(1)></svg>').includes("onerror"))
 check("Rich text: split teks/SVG & plainText", splitRich('a<svg viewBox="0 0 1 1"></svg>b').length === 3 && plainText('a <svg viewBox="0 0 1 1"><rect/></svg> b') === "a [gambar] b")
 
-// ---- Validasi paket seeder 110 soal ----
-const { TWK_QUESTIONS } = await import(new URL("../prisma/seeds/seed-twk.ts", import.meta.url).href)
-const { TIU_QUESTIONS } = await import(new URL("../prisma/seeds/seed-tiu.ts", import.meta.url).href)
-const { TKP_QUESTIONS } = await import(new URL("../prisma/seeds/seed-tkp.ts", import.meta.url).href)
-check("Seeder: 30 TWK + 35 TIU + 45 TKP", TWK_QUESTIONS.length === 30 && TIU_QUESTIONS.length === 35 && TKP_QUESTIONS.length === 45, [TWK_QUESTIONS.length, TIU_QUESTIONS.length, TKP_QUESTIONS.length])
-const seedErrors: string[] = []
-for (const [i, s] of [...TWK_QUESTIONS, ...TIU_QUESTIONS, ...TKP_QUESTIONS].entries()) {
-  const key = s.subtes === "TKP" ? s.scores.map((v: number, j: number) => `${String.fromCharCode(65 + j)}:${v}`).join("|") : s.key
-  const b = buildQuestion({ type: s.subtes === "TKP" ? "PG_TKP" : "PG", subtes: s.subtes, prompt: s.prompt, options: s.options, key, pembahasan: s.pembahasan, topic: s.topic, difficulty: s.difficulty })
-  if (b.error) seedErrors.push(`#${i + 1} ${s.topic}: ${b.error}`)
-  else if (s.prompt.includes("<svg") && sanitizeRichText(s.prompt) !== b.question.prompt) seedErrors.push(`#${i + 1}: SVG berubah saat sanitasi ulang`)
-  else if (!s.pembahasan || s.pembahasan.length < 20) seedErrors.push(`#${i + 1}: pembahasan kosong`)
+// ---- Validasi paket seeder 110 soal (semua paket) ----
+type SeedItem = { subtes: string; topic: string; prompt: string; options: string[]; key?: string; scores?: number[]; pembahasan: string; difficulty: number }
+const SEED_PACKAGES: [string, string][] = [
+  ["Paket 1", "../prisma/seeds/"],
+  ["Paket 2", "../prisma/seeds/paket2/"],
+]
+const allPrompts = new Map<string, string>()
+for (const [label, dir] of SEED_PACKAGES) {
+  const TWK: SeedItem[] = (await import(new URL(dir + "seed-twk.ts", import.meta.url).href)).TWK_QUESTIONS
+  const TIU: SeedItem[] = (await import(new URL(dir + "seed-tiu.ts", import.meta.url).href)).TIU_QUESTIONS
+  const TKP: SeedItem[] = (await import(new URL(dir + "seed-tkp.ts", import.meta.url).href)).TKP_QUESTIONS
+  check(`Seeder ${label}: 30 TWK + 35 TIU + 45 TKP`, TWK.length === 30 && TIU.length === 35 && TKP.length === 45, [TWK.length, TIU.length, TKP.length])
+  const seedErrors: string[] = []
+  for (const [i, s] of [...TWK, ...TIU, ...TKP].entries()) {
+    const key = s.subtes === "TKP" ? s.scores!.map((v, j) => `${String.fromCharCode(65 + j)}:${v}`).join("|") : s.key!
+    const b = buildQuestion({ type: s.subtes === "TKP" ? "PG_TKP" : "PG", subtes: s.subtes, prompt: s.prompt, options: s.options, key, pembahasan: s.pembahasan, topic: s.topic, difficulty: s.difficulty })
+    if (b.error) seedErrors.push(`#${i + 1} ${s.topic}: ${b.error}`)
+    else if (s.prompt.includes("<svg") && sanitizeRichText(s.prompt) !== b.question.prompt) seedErrors.push(`#${i + 1}: SVG berubah saat sanitasi ulang`)
+    else if (!s.pembahasan || s.pembahasan.length < 20) seedErrors.push(`#${i + 1}: pembahasan kosong`)
+    // Soal bank dicocokkan seeder lewat teks pertanyaan → wajib unik di semua paket.
+    const dup = allPrompts.get(s.prompt)
+    if (dup) seedErrors.push(`#${i + 1}: teks pertanyaan sama dengan soal di ${dup}`)
+    allPrompts.set(s.prompt, label)
+  }
+  check(`Seeder ${label}: seluruh 110 soal lolos validasi impor (5 opsi, kunci/bobot sah, pembahasan ada, tanpa duplikat)`, seedErrors.length === 0, seedErrors)
+  const figural = TIU.filter((q) => q.topic.startsWith("Figural"))
+  check(`Seeder ${label} TIU: 9 soal figural ber-SVG (3 di antaranya matriks 3×3)`, figural.length === 9 && figural.every((q) => q.prompt.includes("<svg") || q.options.some((o) => o.includes("<svg"))) && figural.filter((q) => q.topic.includes("Matriks")).length === 3)
+  const svgDropped = figural.flatMap((q) => [q.prompt, ...q.options]).filter((t) => t.includes("<svg") && (sanitizeRichText(t).match(/<svg/g) ?? []).length !== (t.match(/<svg/g) ?? []).length)
+  check(`Seeder ${label} TIU: tidak ada SVG figural yang dibuang sanitizer`, svgDropped.length === 0, svgDropped.length)
+  check(`Seeder ${label} TIU: tanpa analogi kata model lama`, !TIU.some((q) => /analogi kata/i.test(q.topic) || /\w+\s*:\s*\w+\s*=\s*\w+\s*:\s*\.\.\./.test(q.prompt)))
+  const pos5 = TKP.map((q) => q.scores!.indexOf(5))
+  check(`Seeder ${label} TKP: posisi opsi skor 5 tersebar di A–E`, [0, 1, 2, 3, 4].every((p) => pos5.filter((x) => x === p).length >= 5), pos5)
+  check(`Seeder ${label} TKP: ≥ 8 soal Adaptasi TIK`, TKP.filter((q) => q.topic.startsWith("Adaptasi TIK")).length >= 8)
+  const keys = [...TWK, ...TIU].map((q) => q.key)
+  check(`Seeder ${label} TWK/TIU: kunci tersebar di A–E`, ["A", "B", "C", "D", "E"].every((k) => keys.filter((x) => x === k).length >= 10), keys.join(""))
 }
-check("Seeder: seluruh 110 soal lolos validasi impor (5 opsi, kunci/bobot sah, pembahasan ada)", seedErrors.length === 0, seedErrors)
-const figural = TIU_QUESTIONS.filter((q: { topic: string }) => q.topic.startsWith("Figural"))
-check("Seeder TIU: 9 soal figural ber-SVG (3 di antaranya matriks 3×3)", figural.length === 9 && figural.every((q: { prompt: string; options: string[] }) => q.prompt.includes("<svg") || q.options.some((o) => o.includes("<svg"))) && figural.filter((q: { topic: string }) => q.topic.includes("Matriks")).length === 3)
-const svgDropped = figural.flatMap((q: { prompt: string; options: string[] }) => [q.prompt, ...q.options]).filter((t: string) => t.includes("<svg") && (sanitizeRichText(t).match(/<svg/g) ?? []).length !== (t.match(/<svg/g) ?? []).length)
-check("Seeder TIU: tidak ada SVG figural yang dibuang sanitizer", svgDropped.length === 0, svgDropped.length)
-check("Seeder TIU: tanpa analogi kata model lama", !TIU_QUESTIONS.some((q: { topic: string; prompt: string }) => /analogi kata/i.test(q.topic) || /\w+\s*:\s*\w+\s*=\s*\w+\s*:\s*\.\.\./.test(q.prompt)))
-const pos5 = TKP_QUESTIONS.map((q: { scores: number[] }) => q.scores.indexOf(5))
-check("Seeder TKP: posisi opsi skor 5 tersebar di A–E", [0, 1, 2, 3, 4].every((p) => pos5.filter((x: number) => x === p).length >= 5), pos5)
-check("Seeder TKP: ≥ 8 soal Adaptasi TIK", TKP_QUESTIONS.filter((q: { topic: string }) => q.topic.startsWith("Adaptasi TIK")).length >= 8)
 
 console.log(`\n${pass} lulus, ${fail} gagal`)
 if (fail) process.exit(1)

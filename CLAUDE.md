@@ -5,7 +5,7 @@ sumber asli di `../smarttest`). Prinsip utama: **memperluas, bukan mengganti** �
 sesi publik, pengamanan SEB, monitoring) tetap berjalan; fitur CPNS ditambahkan di atasnya.
 
 > Status (Desember 2026): Tahap 1–4 selesai — rebranding, skema & penilaian SKD, UI CAT + SVG, hasil/pembahasan,
-> impor Excel/Word CPNS, AI Generator, seeder 110 soal. Uji: unit 152 · office 12 · e2e SKD 69 · e2e SmartTest 260. Fitur admin: Regulasi SKD, Pengaturan AI (Claude/Gemini/API kompatibel OpenAI), Kupon Login, verifikasi akun.
+> impor Excel/Word CPNS, AI Generator, seeder 2 paket × 110 soal. Uji: unit 166 · office 12 · e2e SKD 69 · e2e SmartTest 260. Fitur admin: Regulasi SKD, Pengaturan AI (Claude/Gemini/API kompatibel OpenAI), Kupon Login, verifikasi akun.
 
 ## Perintah
 
@@ -18,6 +18,7 @@ npm run lint
 npm run db:migrate       # prisma migrate dev (buat migrasi baru)
 npm run db:seed          # data contoh + akun demo (password di .akun-demo.txt)
 npm run seed:cpns2026    # 110 soal SKD + preset "Tryout SKD CPNS 2026 - Paket 1"
+npm run seed:cpns2026:p2 # Paket 2 (110 soal berbeda) — "Tryout SKD CPNS 2026 - Paket 2"
 ```
 
 Windows/Laragon, PostgreSQL. `.env` berisi `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`, dan
@@ -181,6 +182,10 @@ unik (TKP), **disertai pembahasan**. Hindari soal hafalan murni dan duplikasi.
 `prisma/seeds/seed-twk.ts` (30) · `seed-tiu.ts` (35) · `seed-tkp.ts` (45) → `prisma/seed-cpns2026.ts` (orchestrator,
 idempoten) membuat mata uji `SKD-CPNS`, soal bank bersubtes, dan ujian "Tryout SKD CPNS 2026 - Paket 1"
 (110 soal berurutan, 100 menit, 1 soal/halaman, `scoringMode = SKD_CPNS`).
+
+**Paket 2**: `prisma/seeds/paket2/` (struktur sama) → `npm run seed:cpns2026:p2`. Paket dipilih lewat argumen
+(`tsx prisma/seed-cpns2026.ts 2`, daftar di `PACKAGES`). Pembangun SVG figural bersama ada di `prisma/seeds/svg.ts`.
+Teks pertanyaan wajib unik di **semua** paket (soal bank dicocokkan lewat teks; dicek seeder & `tests/unit.mts`).
 
 ## Catatan penting
 

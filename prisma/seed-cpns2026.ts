@@ -4,18 +4,22 @@ import { PrismaClient } from "../src/generated/prisma/client"
 import { buildQuestion } from "../src/lib/exam/question-build"
 import { SKD_COMPOSITION, SKD_DURATION_MINUTES, SKD_PRESET, SKD_SUBTES, SKD_TOTAL_QUESTIONS } from "../src/lib/exam/skd"
 import type { ImportedQuestion } from "../src/lib/exam/import"
-import { TWK_QUESTIONS } from "./seeds/seed-twk"
-import { TIU_QUESTIONS } from "./seeds/seed-tiu"
-import { TKP_QUESTIONS } from "./seeds/seed-tkp"
+import * as P1_TWK from "./seeds/seed-twk"
+import * as P1_TIU from "./seeds/seed-tiu"
+import * as P1_TKP from "./seeds/seed-tkp"
+import * as P2_TWK from "./seeds/paket2/seed-twk"
+import * as P2_TIU from "./seeds/paket2/seed-tiu"
+import * as P2_TKP from "./seeds/paket2/seed-tkp"
 import type { SeedQuestion } from "./seeds/types"
 
 /**
- * Seeder paket SKD CPNS 2026 — `npm run seed:cpns2026`.
+ * Seeder paket SKD CPNS 2026 — `npm run seed:cpns2026` (Paket 1) · `npm run seed:cpns2026:p2` (Paket 2).
+ * Nomor paket dibaca dari argumen pertama: `tsx prisma/seed-cpns2026.ts 2`.
  *
  *  1. Validasi 110 soal (TWK 30 · TIU 35 · TKP 45) memakai validator impor yang sama
  *     dengan aplikasi (buildQuestion: bobot TKP unik 1–5, sanitasi SVG, poin 5).
  *  2. Mata uji "SKD-CPNS" + soal bank bersubtes & berpembahasan.
- *  3. Ujian "Tryout SKD CPNS 2026 - Paket 1": 110 soal berurutan (1–30 TWK, 31–65 TIU,
+ *  3. Ujian "Tryout SKD CPNS 2026 - Paket N": 110 soal berurutan (1–30 TWK, 31–65 TIU,
  *     66–110 TKP), 100 menit, 1 soal per layar, penilaian SKD_CPNS, terbit & terbuka untuk semua peserta.
  *
  * Idempoten: dijalankan ulang = soal & ujian paket ini dibuat ulang, KECUALI ujian sudah
@@ -24,7 +28,14 @@ import type { SeedQuestion } from "./seeds/types"
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) })
 
 const SUBJECT_CODE = "SKD-CPNS"
-const EXAM_TITLE = "Tryout SKD CPNS 2026 - Paket 1"
+
+/** Paket soal yang tersedia. Tambah paket baru = tambah folder prisma/seeds/paketN + satu baris di sini. */
+const PACKAGES: Record<string, { TWK: SeedQuestion[]; TIU: SeedQuestion[]; TKP: SeedQuestion[] }> = {
+  "1": { TWK: P1_TWK.TWK_QUESTIONS, TIU: P1_TIU.TIU_QUESTIONS, TKP: P1_TKP.TKP_QUESTIONS },
+  "2": { TWK: P2_TWK.TWK_QUESTIONS, TIU: P2_TIU.TIU_QUESTIONS, TKP: P2_TKP.TKP_QUESTIONS },
+}
+const PAKET = process.argv[2] ?? "1"
+const EXAM_TITLE = `Tryout SKD CPNS 2026 - Paket ${PAKET}`
 
 function toImported(s: SeedQuestion, index: number): ImportedQuestion {
   const key = s.subtes === "TKP" ? s.scores.map((v, j) => `${String.fromCharCode(65 + j)}:${v}`).join("|") : s.key
@@ -44,7 +55,8 @@ function toImported(s: SeedQuestion, index: number): ImportedQuestion {
 
 async function main() {
   // ---- 1. Validasi paket ----
-  const sets = { TWK: TWK_QUESTIONS, TIU: TIU_QUESTIONS, TKP: TKP_QUESTIONS }
+  const sets = PACKAGES[PAKET]
+  if (!sets) throw new Error(`Paket "${PAKET}" tidak dikenal. Pilihan: ${Object.keys(PACKAGES).join(", ")}.`)
   for (const s of SKD_SUBTES) {
     if (sets[s].length !== SKD_COMPOSITION[s]) throw new Error(`Jumlah soal ${s} = ${sets[s].length}, seharusnya ${SKD_COMPOSITION[s]}.`)
   }
@@ -52,6 +64,13 @@ async function main() {
   if (questions.length !== SKD_TOTAL_QUESTIONS) throw new Error(`Total soal ${questions.length}, seharusnya ${SKD_TOTAL_QUESTIONS}.`)
   const prompts = new Set(questions.map((q) => q.prompt))
   if (prompts.size !== questions.length) throw new Error("Ada soal duplikat di paket.")
+  // Soal bank dicocokkan lewat teks pertanyaan, jadi paket lain tidak boleh memakai teks yang sama.
+  const rawPrompts = new Set(SKD_SUBTES.flatMap((s) => sets[s]).map((q) => q.prompt))
+  for (const [no, other] of Object.entries(PACKAGES)) {
+    if (no === PAKET) continue
+    const clash = SKD_SUBTES.flatMap((s) => other[s]).find((q) => rawPrompts.has(q.prompt))
+    if (clash) throw new Error(`Soal "${clash.prompt.slice(0, 60)}…" juga ada di Paket ${no}.`)
+  }
   console.log(`✓ ${questions.length} soal valid (TWK ${SKD_COMPOSITION.TWK} · TIU ${SKD_COMPOSITION.TIU} · TKP ${SKD_COMPOSITION.TKP}).`)
 
   // ---- 2. Mata uji & pembuat ----

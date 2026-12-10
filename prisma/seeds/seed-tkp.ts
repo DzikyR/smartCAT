@@ -785,7 +785,7 @@ const RAW_TKP: SeedTKP[] = [
  * ditebak dari posisinya. Pertukaran dua opsi beserta bobotnya tidak mengubah isi
  * soal; pembahasan TKP sengaja tidak menyebut huruf opsi.
  */
-function balanceBestPosition(items: SeedTKP[]): SeedTKP[] {
+export function balanceBestPosition(items: SeedTKP[]): SeedTKP[] {
   return items.map((q, i) => {
     const target = i % 5
     const best = q.scores.indexOf(5)
