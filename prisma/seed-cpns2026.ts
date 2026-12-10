@@ -4,16 +4,12 @@ import { PrismaClient } from "../src/generated/prisma/client"
 import { buildQuestion } from "../src/lib/exam/question-build"
 import { SKD_COMPOSITION, SKD_DURATION_MINUTES, SKD_PRESET, SKD_SUBTES, SKD_TOTAL_QUESTIONS } from "../src/lib/exam/skd"
 import type { ImportedQuestion } from "../src/lib/exam/import"
-import * as P1_TWK from "./seeds/seed-twk"
-import * as P1_TIU from "./seeds/seed-tiu"
-import * as P1_TKP from "./seeds/seed-tkp"
-import * as P2_TWK from "./seeds/paket2/seed-twk"
-import * as P2_TIU from "./seeds/paket2/seed-tiu"
-import * as P2_TKP from "./seeds/paket2/seed-tkp"
+import { PACKAGES } from "./seeds/packages"
 import type { SeedQuestion } from "./seeds/types"
 
 /**
- * Seeder paket SKD CPNS 2026 — `npm run seed:cpns2026` (Paket 1) · `npm run seed:cpns2026:p2` (Paket 2).
+ * Seeder paket SKD CPNS 2026 — `npm run seed:cpns2026` (Paket 1) · `npm run seed:cpns2026:p2` … `:p5` (Paket 2–5).
+ * Daftar paket: prisma/seeds/packages.ts. Ekspor JSON/MD: `npx tsx prisma/export-cpns2026.ts`.
  * Nomor paket dibaca dari argumen pertama: `tsx prisma/seed-cpns2026.ts 2`.
  *
  *  1. Validasi 110 soal (TWK 30 · TIU 35 · TKP 45) memakai validator impor yang sama
@@ -29,11 +25,6 @@ const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.
 
 const SUBJECT_CODE = "SKD-CPNS"
 
-/** Paket soal yang tersedia. Tambah paket baru = tambah folder prisma/seeds/paketN + satu baris di sini. */
-const PACKAGES: Record<string, { TWK: SeedQuestion[]; TIU: SeedQuestion[]; TKP: SeedQuestion[] }> = {
-  "1": { TWK: P1_TWK.TWK_QUESTIONS, TIU: P1_TIU.TIU_QUESTIONS, TKP: P1_TKP.TKP_QUESTIONS },
-  "2": { TWK: P2_TWK.TWK_QUESTIONS, TIU: P2_TIU.TIU_QUESTIONS, TKP: P2_TKP.TKP_QUESTIONS },
-}
 const PAKET = process.argv[2] ?? "1"
 const EXAM_TITLE = `Tryout SKD CPNS 2026 - Paket ${PAKET}`
 
