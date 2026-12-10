@@ -380,5 +380,17 @@ for (const [label, dir] of SEED_PACKAGES) {
   check(`Seeder ${label} TWK/TIU: kunci tersebar di A–E`, ["A", "B", "C", "D", "E"].every((k) => keys.filter((x) => x === k).length >= 10), keys.join(""))
 }
 
+// ---- Bagikan kupon: tautan login (#kode=), baca kembali, pesan ----
+{
+  const { couponSharePath, couponCodeFromHash, couponShareText } = await import(src("auth/coupon.ts"))
+  const path = couponSharePath("ABCDE-FGHJK")
+  check("Bagikan kupon: kode di fragmen (#), bukan query (tidak terkirim ke server)", path === "/login?mode=kupon#kode=ABCDE-FGHJK" && !path.split("#")[0].includes("ABCDE"), path)
+  check("Bagikan kupon: kode dari tautan dibaca kembali & dinormalisasi", couponCodeFromHash("#kode=ABCDE-FGHJK") === "ABCDE-FGHJK" && couponCodeFromHash("#kode=andi2026") === "ANDI2026" && couponCodeFromHash(new URL("https://x" + couponSharePath("TRY_OUT-1")).hash) === "TRY_OUT-1")
+  check("Bagikan kupon: fragmen kosong/rusak/tanpa kode → null", couponCodeFromHash("") === null && couponCodeFromHash("#kode=") === null && couponCodeFromHash("#kode=%E0%A4%A") === null && couponCodeFromHash("#lain=ABCDE-FGHJK") === null && couponCodeFromHash("#kode=x!") === null)
+  const msg = couponShareText({ appName: "SmartCAT", code: "ABCDE-FGHJK", url: "https://x/login?mode=kupon#kode=ABCDE-FGHJK", expiresAt: new Date("2027-01-01T00:00:00Z"), formatDate: () => "1 Jan 2027" })
+  check("Bagikan kupon: pesan memuat kode, tautan, masa berlaku, isi nama", msg.includes("ABCDE-FGHJK") && msg.includes("https://x/login") && msg.includes("1 Jan 2027") && msg.includes("nama lengkap"), msg)
+  check("Bagikan kupon: pesan kupon terpakai = masuk kembali", couponShareText({ appName: "S", code: "K", url: "u", used: true }).includes("masuk kembali"))
+}
+
 console.log(`\n${pass} lulus, ${fail} gagal`)
 if (fail) process.exit(1)

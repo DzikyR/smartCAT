@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { generateCoupons } from "./actions"
-import { CouponBulkBar, CouponCreateFields } from "./client"
+import { CouponBulkBar, CouponCreateFields, CouponShareButton } from "./client"
 
 export const metadata: Metadata = { title: "Kupon Login" }
 
@@ -145,7 +145,8 @@ export default async function CouponsPage({ searchParams }: PageProps<"/admin/ku
                     <th className="px-3 py-3 font-medium">Status</th>
                     <th className="px-3 py-3 font-medium">Pemakai</th>
                     <th className="px-3 py-3 font-medium">Kelompok</th>
-                    <th className="px-5 py-3 font-medium">Berlaku sampai</th>
+                    <th className="px-3 py-3 font-medium">Berlaku sampai</th>
+                    <th className="px-5 py-3 text-right font-medium">Bagikan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -182,7 +183,10 @@ export default async function CouponsPage({ searchParams }: PageProps<"/admin/ku
                           )}
                         </td>
                         <td className="px-3 py-3 text-xs">{c.group?.name ? <Badge variant="outline">{c.group.name}</Badge> : <span className="text-muted-foreground">—</span>}</td>
-                        <td className="px-5 py-3 text-xs text-muted-foreground">{c.expiresAt ? formatDateTime(c.expiresAt) : "Tanpa batas"}</td>
+                        <td className="px-3 py-3 text-xs text-muted-foreground">{c.expiresAt ? formatDateTime(c.expiresAt) : "Tanpa batas"}</td>
+                        <td className="px-5 py-2 text-right">
+                          <CouponShareButton id={c.id} code={c.code} />
+                        </td>
                       </tr>
                     )
                   })}

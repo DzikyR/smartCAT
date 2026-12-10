@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { AlertTriangle, Loader2, Power, PowerOff, Shuffle, Trash2, Type } from "lucide-react"
+import { AlertTriangle, Copy, Expand, Link2, Loader2, MessageSquareText, Power, PowerOff, QrCode, Share2, Shuffle, Trash2, Type } from "lucide-react"
 import { toast } from "sonner"
 import { CUSTOM_CODE_MAX, CUSTOM_CODE_MIN, MAX_COUPONS_PER_BATCH } from "@/lib/auth/coupon"
 import { cn } from "@/lib/utils"
@@ -10,7 +10,8 @@ import { NativeSelect } from "@/components/forms/native-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { deleteUnusedCoupons, setCouponsActive } from "./actions"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { deleteUnusedCoupons, getCouponShare, setCouponsActive, type CouponShare } from "./actions"
 
 /** Isian dialog "Buat kupon": kode acak buatan sistem, atau kode sendiri (custom). */
 export function CouponCreateFields({ groups, defaultBatch }: { groups: { id: string; name: string }[]; defaultBatch?: string }) {
@@ -119,5 +120,132 @@ export function CouponBulkBar({ formId }: { formId: string }) {
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Trash2 aria-hidden />} Hapus yang belum dipakai
       </Button>
     </div>
+  )
+}
+
+/** Pesan peringatan di dialog bagikan sesuai status kupon. */
+function shareNotice(d: CouponShare) {
+  if (!d.couponLogin) return "Login dengan kode kupon sedang dinonaktifkan — tautan ini belum bisa dipakai sampai Super Admin membukanya."
+  if (d.state === "inactive") return "Kupon ini nonaktif — pemegangnya tidak dapat masuk sampai kupon diaktifkan lagi."
+  if (d.state === "expired") return "Kupon ini sudah kedaluwarsa — pemegangnya tidak dapat masuk."
+  if (d.state === "used") return `Kupon ini sudah dipakai${d.userName ? ` oleh ${d.userName}` : ""}. Siapa pun yang memegang kode/tautan ini dapat masuk ke akun tersebut — bagikan hanya ke pemiliknya.`
+  return null
+}
+
+/**
+ * Tombol "Bagikan" per kupon (seperti bagikan kode kelas): kode besar + QR tautan login,
+ * salin kode/tautan/pesan, bagikan lewat menu perangkat atau WhatsApp, tampil di layar, unduh QR.
+ */
+export function CouponShareButton({ id, code }: { id: string; code: string }) {
+  const [open, setOpen] = useState(false)
+  const [big, setBig] = useState(false)
+  const [data, setData] = useState<CouponShare | null>(null)
+  const [pending, start] = useTransition()
+
+  const load = (next: boolean) => {
+    setOpen(next)
+    if (!next || data) return
+    start(async () => {
+      const r = await getCouponShare(id)
+      if (r.ok && r.data) setData(r.data)
+      else {
+        toast.error(r.ok ? "Gagal memuat kupon." : r.error)
+        setOpen(false)
+      }
+    })
+  }
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(`${what} disalin.`)
+    } catch {
+      toast.error("Tidak bisa menyalin — salin manual.")
+    }
+  }
+  const share = async (d: CouponShare) => {
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: `Kupon ${d.code}`, text: d.text })
+        return
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return // dibatalkan pengguna
+      }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(d.text)}`, "_blank", "noopener,noreferrer")
+  }
+  const notice = data && shareNotice(data)
+
+  return (
+    <>
+      <Button variant="ghost" size="icon-sm" title="Bagikan kupon" aria-label={`Bagikan kupon ${code}`} onClick={() => load(true)}>
+        <Share2 />
+      </Button>
+      <Dialog open={open} onOpenChange={load}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Bagikan kupon</DialogTitle>
+            <DialogDescription>Peserta cukup membuka tautan atau memindai QR — kode kupon langsung terisi di halaman masuk.</DialogDescription>
+          </DialogHeader>
+          {!data ? (
+            <div className="flex justify-center py-10 text-muted-foreground">
+              <Loader2 className="animate-spin" aria-label="Memuat" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {notice && (
+                <p className="flex items-start gap-2 rounded-xl bg-tint-orange p-3 text-xs text-tint-orange-fg">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  {notice}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-5">
+                {/* eslint-disable-next-line @next/next/no-img-element -- QR SVG data URL dari server */}
+                <img src={data.qr} alt={`QR tautan masuk kupon ${data.code}`} className="size-28 rounded-lg bg-white p-1 ring-1 ring-border" />
+                <p className="font-mono text-2xl font-bold tracking-[0.15em] break-all text-primary sm:text-3xl">{data.code}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => share(data)}>
+                  <Share2 aria-hidden /> Bagikan
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => copy(data.code, "Kode")}>
+                  <Copy aria-hidden /> Salin kode
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => copy(data.url, "Tautan masuk")}>
+                  <Link2 aria-hidden /> Salin tautan
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => copy(data.text, "Pesan")}>
+                  <MessageSquareText aria-hidden /> Salin pesan
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setBig(true)}>
+                  <Expand aria-hidden /> Tampilkan di layar
+                </Button>
+                <a href={data.qr} download={`qr-kupon-${data.code}.svg`} className="inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[0.8rem] font-medium hover:bg-muted">
+                  <QrCode className="size-3.5" aria-hidden /> Unduh QR
+                </a>
+              </div>
+              <p className="font-mono text-xs break-all text-muted-foreground">{data.url}</p>
+            </div>
+          )}
+          {pending && !data && <span className="sr-only">Memuat…</span>}
+        </DialogContent>
+      </Dialog>
+      {data && (
+        <Dialog open={big} onOpenChange={setBig}>
+          <DialogContent className="sm:max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>Kode kupon</DialogTitle>
+            </DialogHeader>
+            <div className="flex flex-col items-center gap-6 py-10 text-center">
+              <p className="text-muted-foreground">Pindai QR, atau buka halaman Masuk → Kode Kupon dan ketik kode:</p>
+              <div className="flex flex-col items-center gap-8 sm:flex-row">
+                {/* eslint-disable-next-line @next/next/no-img-element -- QR SVG data URL dari server */}
+                <img src={data.qr} alt={`QR tautan masuk kupon ${data.code}`} className="size-64 rounded-xl bg-white p-2" />
+                <p className="font-mono text-4xl font-bold tracking-[0.15em] break-all text-primary sm:text-5xl lg:text-6xl">{data.code}</p>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
   )
 }
