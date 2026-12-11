@@ -15,7 +15,11 @@
     "db:seed": "prisma db seed",
     "test:unit": "tsx tests/unit.mts",
     "seed:cpns2026": "tsx prisma/seed-cpns2026.ts",
-    "seed:cpns2026:p2": "tsx prisma/seed-cpns2026.ts 2"
+    "seed:cpns2026:p2": "tsx prisma/seed-cpns2026.ts 2",
+    "seed:cpns2026:p3": "tsx prisma/seed-cpns2026.ts 3",
+    "seed:cpns2026:p4": "tsx prisma/seed-cpns2026.ts 4",
+    "seed:cpns2026:p5": "tsx prisma/seed-cpns2026.ts 5",
+    "export:cpns2026": "tsx prisma/export-cpns2026.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
